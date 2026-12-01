@@ -19,7 +19,7 @@ import { importDoctorsFromExcel } from "../utils/excelImporter";
 import { useI18n } from "../i18n";
 
 // ترتيب أيام الأسبوع في الواجهة: السبت أولاً (getDay: 0 = الأحد ... 6 = السبت).
-const WEEKDAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
+const WEEKDAY_ORDER = [6, 0, 1, 2, 3];
 const WEEKDAY_AR = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
 const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -174,7 +174,9 @@ function Doctors() {
                     : [...current, day];
                 return {
                     ...doctor,
-                    visitDays: next,
+                    visitDays: WEEKDAY_ORDER.every((d) => next.includes(d))
+                        ? [0, 1, 2, 3, 4, 5, 6]
+                        : next,
                 };
             })
         );
@@ -509,7 +511,7 @@ function Doctors() {
                                                             })}
                                                             <button
                                                                 type="button"
-                                                                className={`visit-day-chip ${Array.isArray(doctor.visitDays) && doctor.visitDays.length === 7 ? "on" : ""}`}
+                                                                className={`visit-day-chip ${Array.isArray(doctor.visitDays) && WEEKDAY_ORDER.every((d) => doctor.visitDays.includes(d)) ? "on" : ""}`}
                                                                 onClick={() => setAllVisitDays(doctor.id)}
                                                                 title={ar ? "بيشتغل كل يوم" : "Works every day"}
                                                             >
