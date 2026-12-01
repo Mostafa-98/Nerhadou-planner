@@ -15,6 +15,7 @@ import {
   Upload,
   ClipboardPaste,
 } from "lucide-react";
+import AreaDaysPanel from "../components/AreaDaysPanel";
 import { parseGroupsText, ungroupedAreas } from "../utils/areaGrouping";
 
 const weekDays = [
@@ -32,6 +33,8 @@ function Settings({
   handleCallRateChange,
   zoneGroups,
   setZoneGroups,
+  areaDays = {},
+  setAreaDays = () => {},
   doctors = [],
   workingDays,
   toggleWorkingDay,
@@ -435,6 +438,18 @@ function Settings({
           </p>
         </div>
       </div>
+
+      <AreaDaysPanel
+        ar={ar}
+        doctors={doctors}
+        workingDays={workingDays}
+        holidays={holidays}
+        meetings={meetings}
+        planStartDate={planStartDate}
+        planEndDate={planEndDate}
+        areaDays={areaDays}
+        setAreaDays={setAreaDays}
+      />
 
       {/* Working Days */}
       <div className="panel settings-panel schedule-panel">

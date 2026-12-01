@@ -17,6 +17,7 @@ self.onmessage = (event) => {
         meetings: payload.meetings,
         callRate: payload.callRate,
         zoneGroups: payload.zoneGroups,
+        areaDays: payload.areaDays,
     });
 
     let validation = null;

@@ -31,6 +31,7 @@ import { useI18n } from "../i18n";
 function VisitPlanning({
     callRate,
     zoneGroups,
+    areaDays,
     workingDays,
     holidays,
     meetings,
@@ -249,6 +250,7 @@ function VisitPlanning({
             meetings,
             callRate: Number(callRate) || 12.5,
             zoneGroups,
+            areaDays,
             language,
         });
     };
@@ -414,6 +416,7 @@ function VisitPlanning({
             meetings,
             callRate: Number(callRate) || 12.5,
             zoneGroups,
+            areaDays,
             language,
         });
     };

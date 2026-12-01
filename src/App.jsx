@@ -61,6 +61,12 @@ function App() {
     DEFAULT_ZONE_GROUPS
   );
 
+  // التعضيمة: منطقة لكل يوم { "YYYY-MM-DD": "area" }
+  const [areaDays, setAreaDays] = usePersistentState(
+    "visit-planner-area-days",
+    {}
+  );
+
   // Working Days
   const [workingDays, setWorkingDays] = usePersistentState(
     "visit-planner-working-days",
@@ -311,6 +317,7 @@ function App() {
             <VisitPlanning
               callRate={callRate}
               zoneGroups={zoneGroups}
+              areaDays={areaDays}
               workingDays={workingDays}
               holidays={holidays}
               meetings={meetings}
@@ -325,6 +332,8 @@ function App() {
               handleCallRateChange={handleCallRateChange}
               zoneGroups={zoneGroups}
               setZoneGroups={setZoneGroups}
+              areaDays={areaDays}
+              setAreaDays={setAreaDays}
               doctors={doctors}
               workingDays={workingDays}
               toggleWorkingDay={toggleWorkingDay}

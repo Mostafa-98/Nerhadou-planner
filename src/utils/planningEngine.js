@@ -1,4 +1,5 @@
 import { tt, getEngineLang } from "../i18n/engineText.js";
+import { buildAreaDayPlan } from "./areaDayPlanner.js";
 const TARGET_CALL_RATE = 12.5;
 const MAX_DAILY_VISITS = 15;
 
@@ -1781,7 +1782,12 @@ export function generateVisitPlan({
     meetings = [],
     callRate,
     zoneGroups,
+    areaDays,
 }) {
+    const hasAreaDays =
+        areaDays &&
+        typeof areaDays === "object" &&
+        Object.values(areaDays).some((v) => v && String(v).trim());
     const zoneGroupMap = buildZoneGroupMap(
         zoneGroups === undefined
             ? DEFAULT_ZONE_GROUPS
@@ -1914,6 +1920,85 @@ export function generateVisitPlan({
                   biggest: brickDayDetails[0]?.brick || "",
               })
             : null;
+
+    if (hasAreaDays) {
+        const prepared = doctors.map((doctor, index) => ({
+            ...doctor,
+            _index: index,
+            _key: getDoctorKey(doctor, index),
+            _frequency: getDoctorFrequency(doctor),
+            _brick: getDoctorZone(doctor, zoneGroupMap),
+        }));
+        const built = buildAreaDayPlan({
+            availableDates,
+            areaDays,
+            preparedDoctors: prepared,
+            zoneOf: (label) => {
+                const b = normalizeBrick(label);
+                return zoneGroupMap.get(b) || b;
+            },
+            targetLoad: effectiveCallRate,
+        });
+        const days = built.days;
+        const scheduledVisits = days.reduce((s, d) => s + d.visits.length, 0);
+        const incomplete = prepared.filter(
+            (d) => d._frequency > 0 && (built.scheduledByDoctor.get(d._key) || 0) < d._frequency
+        );
+        const isAr = getEngineLang() !== "en";
+        const errors = [];
+        if (incomplete.length) {
+            errors.push(
+                isAr
+                    ? `التعضيمة: ${incomplete.length} دكتور مقدرش يتوزع بكل زياراته على أيام منطقته بدون كسر القواعد (التباعد 6-25، أيام عمل الدكتور، سقف 15). الزيارات ${scheduledVisits} من ${requiredVisits}.`
+                    : `Area-day table: ${incomplete.length} doctor(s) could not get all visits on their area days without breaking the rules (6-25 spacing, doctor working days, 15 cap). ${scheduledVisits} of ${requiredVisits} visits scheduled.`
+            );
+            for (const d of incomplete.slice(0, 15)) {
+                errors.push(
+                    isAr
+                        ? `${d.name} (${d.brick || ""}): المطلوب ${d._frequency} والمتوزع ${built.scheduledByDoctor.get(d._key) || 0}. محتاج أيام زيادة لمنطقته في التعضيمة أو أيام عمل أكتر.`
+                        : `${d.name} (${d.brick || ""}): required ${d._frequency}, scheduled ${built.scheduledByDoctor.get(d._key) || 0}. Needs more days for the area or more working days.`
+                );
+            }
+        }
+        const validation = validateVisitPlan({
+            days,
+            doctors,
+            workingDays,
+            holidays,
+            meetings,
+            zoneGroups,
+        });
+        const loads = days.map((d) => d.visits.length);
+        const avg = days.length ? scheduledVisits / days.length : 0;
+        return {
+            success: errors.length === 0 && validation.valid,
+            days,
+            errors,
+            warnings: [
+                isAr
+                    ? "الخطة اتعملت من التعضيمة: كل دكتور على أيام منطقته بس."
+                    : "Plan built from the area-day table: each doctor only on his area's days.",
+                ...built.warnings,
+                ...validation.warnings,
+            ],
+            stats: {
+                requiredVisits,
+                scheduledVisits,
+                availableDays: availableDates.length,
+                averageVisitsPerDay: Number(avg.toFixed(2)),
+                callRate: effectiveCallRate,
+                targetCallRate: effectiveCallRate,
+                callRateDifference: Number((avg - effectiveCallRate).toFixed(2)),
+                completedDoctors: doctors.length - incomplete.length,
+                incompleteDoctors: incomplete.length,
+                minDailyVisits: loads.length ? Math.min(...loads) : 0,
+                maxDailyVisits: loads.length ? Math.max(...loads) : 0,
+                attemptsUsed: 30,
+            },
+            sharedDayExceptions: [],
+            minLoadShortfalls: [],
+        };
+    }
 
     let bestAttempt = null;
     let attemptsUsed = 0;
