@@ -7,9 +7,9 @@ import {
   BarChart3,
   Settings,
   UserRound,
-  Stethoscope,
 } from "lucide-react";
 import { useI18n } from "../i18n";
+import nerhadouLogo from "../assets/nerhadou-logo.js";
 
 const menuItems = [
   { title: "لوحة التحكم", icon: LayoutDashboard },
@@ -38,9 +38,11 @@ function Sidebar({ activePage, setActivePage, sidebarOpen }) {
   return (
     <aside className={`sidebar ${sidebarOpen ? "" : "closed"}`}>
       <div className="brand">
-        <div className="brand-logo-badge" aria-hidden="true">
-          <Stethoscope size={46} strokeWidth={1.7} />
-        </div>
+        <img
+          className="brand-logo"
+          src={nerhadouLogo}
+          alt="Nerhadou International"
+        />
         <div className="brand-name">Visit Planner</div>
         <div className="brand-disclaimer">{t("disclaimer")}</div>
       </div>
