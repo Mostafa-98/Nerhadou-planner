@@ -174,9 +174,19 @@ function Doctors() {
                     : [...current, day];
                 return {
                     ...doctor,
-                    visitDays: next.length === 7 ? [] : next,
+                    visitDays: next,
                 };
             })
+        );
+    };
+
+    const setAllVisitDays = (doctorId) => {
+        setDoctors((list) =>
+            list.map((doctor) =>
+                doctor.id === doctorId
+                    ? { ...doctor, visitDays: [0, 1, 2, 3, 4, 5, 6] }
+                    : doctor
+            )
         );
     };
 
@@ -497,6 +507,14 @@ function Doctors() {
                                                                     </button>
                                                                 );
                                                             })}
+                                                            <button
+                                                                type="button"
+                                                                className={`visit-day-chip ${Array.isArray(doctor.visitDays) && doctor.visitDays.length === 7 ? "on" : ""}`}
+                                                                onClick={() => setAllVisitDays(doctor.id)}
+                                                                title={ar ? "بيشتغل كل يوم" : "Works every day"}
+                                                            >
+                                                                {ar ? "كل يوم" : "Every day"}
+                                                            </button>
                                                             {Array.isArray(doctor.visitDays) &&
                                                                 doctor.visitDays.length > 0 ? (
                                                                 <button
