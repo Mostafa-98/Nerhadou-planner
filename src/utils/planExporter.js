@@ -53,7 +53,35 @@ export function exportPlanToExcel(plan, language) {
     );
     const start = plan?.days?.[0]?.date || "plan";
     const end = plan?.days?.[plan.days.length - 1]?.date || "";
-    XLSX.writeFile(workbook, `visit-plan-${start}-to-${end}.xlsx`);
+    const fileName = `visit-plan-${start}-to-${end}.xlsx`;
+    const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
+    const mime =
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const blob = new Blob([buffer], { type: mime });
+    const file = typeof File === "function" ? new File([blob], fileName, { type: mime }) : null;
+    const isTouch =
+        typeof navigator !== "undefined" &&
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "");
+    if (
+        isTouch &&
+        file &&
+        navigator.canShare &&
+        navigator.canShare({ files: [file] })
+    ) {
+        navigator.share({ files: [file], title: fileName }).catch(() => {});
+        return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }, 4000);
 }
 
 function escapeHtml(value) {
