@@ -18,6 +18,11 @@ import {
 import { importDoctorsFromExcel } from "../utils/excelImporter";
 import { useI18n } from "../i18n";
 
+// ترتيب أيام الأسبوع في الواجهة: السبت أولاً (getDay: 0 = الأحد ... 6 = السبت).
+const WEEKDAY_ORDER = [6, 0, 1, 2, 3, 4, 5];
+const WEEKDAY_AR = ["أحد", "اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت"];
+const WEEKDAY_EN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
 function Doctors() {
     const { language, t } = useI18n();
     const ar = language === "ar";
@@ -154,6 +159,33 @@ function Doctors() {
             setLoading(false);
             event.target.value = "";
         }
+    };
+
+    // أيام العمل لكل دكتور: فارغ = متاح في أي يوم عمل.
+    const toggleVisitDay = (doctorId, day) => {
+        setDoctors((list) =>
+            list.map((doctor) => {
+                if (doctor.id !== doctorId) return doctor;
+                const current = Array.isArray(doctor.visitDays)
+                    ? doctor.visitDays
+                    : [];
+                const next = current.includes(day)
+                    ? current.filter((d) => d !== day)
+                    : [...current, day];
+                return {
+                    ...doctor,
+                    visitDays: next.length === 7 ? [] : next,
+                };
+            })
+        );
+    };
+
+    const clearVisitDays = (doctorId) => {
+        setDoctors((list) =>
+            list.map((doctor) =>
+                doctor.id === doctorId ? { ...doctor, visitDays: [] } : doctor
+            )
+        );
     };
 
     const clearDoctors = () => {
@@ -400,6 +432,7 @@ function Doctors() {
                                                 <th>Parameters</th>
                                                 <th>Current Frequency</th>
                                                 <th>{ar ? "المنطقة" : "Area"}</th>
+                                                <th>{ar ? "أيام عمله" : "Working days"}</th>
                                             </tr>
                                         </thead>
 
@@ -444,6 +477,41 @@ function Doctors() {
                                                         <div className="brick-cell">
                                                             <MapPinned size={15} />
                                                             {!doctor.brick || doctor.brick === "غير محدد" ? (ar ? "غير محدد" : "Unassigned") : doctor.brick}
+                                                        </div>
+                                                    </td>
+                                                    <td>
+                                                        <div className="visit-days-cell">
+                                                            {WEEKDAY_ORDER.map((day) => {
+                                                                const selected =
+                                                                    Array.isArray(doctor.visitDays) &&
+                                                                    doctor.visitDays.includes(day);
+                                                                return (
+                                                                    <button
+                                                                        type="button"
+                                                                        key={day}
+                                                                        className={`visit-day-chip ${selected ? "on" : ""}`}
+                                                                        aria-pressed={selected}
+                                                                        onClick={() => toggleVisitDay(doctor.id, day)}
+                                                                    >
+                                                                        {ar ? WEEKDAY_AR[day] : WEEKDAY_EN[day]}
+                                                                    </button>
+                                                                );
+                                                            })}
+                                                            {Array.isArray(doctor.visitDays) &&
+                                                                doctor.visitDays.length > 0 ? (
+                                                                <button
+                                                                    type="button"
+                                                                    className="visit-day-reset"
+                                                                    onClick={() => clearVisitDays(doctor.id)}
+                                                                    title={ar ? "أي يوم" : "Any day"}
+                                                                >
+                                                                    <X size={12} />
+                                                                </button>
+                                                            ) : (
+                                                                <small className="visit-day-hint">
+                                                                    {ar ? "أي يوم" : "Any day"}
+                                                                </small>
+                                                            )}
                                                         </div>
                                                     </td>
                                                 </tr>
