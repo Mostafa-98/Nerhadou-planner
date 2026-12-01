@@ -2269,3 +2269,42 @@ textarea:focus-visible {
 [data-theme='dark'] .ungrouped-warning { background: rgba(245,158,11,.12); }
 .ungrouped-warning strong { display: block; margin-bottom: 4px; }
 .ungrouped-warning p { margin: 0; font-size: 13px; }
+
+.visit-days-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 220px;
+}
+
+.visit-day-chip {
+  border: 1px solid var(--border, #d5dbe6);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  border-radius: 14px;
+  padding: 3px 8px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.visit-day-chip.on {
+  background: var(--primary-strong);
+  border-color: var(--primary-strong);
+  color: #fff;
+}
+
+.visit-day-reset {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+}
+
+.visit-day-hint {
+  color: var(--text-muted);
+  font-size: 9px;
+}
