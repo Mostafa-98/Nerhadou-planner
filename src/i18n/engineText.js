@@ -30,6 +30,14 @@ const M = {
     ar: "{name}: المطلوب {required} زيارة والموجود {actual}",
     en: "{name}: required {required} visits, found {actual}",
   },
+  doctorOffDay: {
+    ar: "{name}: زيارة يوم {date} خارج أيام عمله ({days})",
+    en: "{name}: visit on {date} is outside his working days ({days})",
+  },
+  doctorDaysNote: {
+    ar: " (أيام عمله: {days})",
+    en: " (working days: {days})",
+  },
   doctorGapOutOfRange: {
     ar: "{name}: الفاصل بين زيارتين {gap} يوم، والمسموح من {min} إلى {max}",
     en: "{name}: gap between two visits is {gap} days, allowed range is {min} to {max}",
