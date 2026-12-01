@@ -1406,7 +1406,16 @@ export function runPartitionedAttempt({
                 : -Infinity;
             if (idx - last < MIN_GAP_DAYS) continue;
 
-            const remainingNeed = info.need - count;
+            const restricted = info.list.filter((d) =>
+                getDoctorVisitDays(d)
+            );
+            const fit = restricted.length
+                ? restricted.filter((d) =>
+                      isAllowedWeekday(d, entry.date)
+                  ).length / restricted.length
+                : 1;
+            const remainingNeed =
+                info.need - count + 0.9 * fit;
             if (remainingNeed > bestRemaining) {
                 bestRemaining = remainingNeed;
                 chosen = info.brick;
@@ -2141,6 +2150,14 @@ export function generateVisitPlan({
                     )
                     .filter((day) =>
                         isAllowedWeekday(prepared, day.date)
+                    )
+                    // no mixing: only days with no other zone
+                    .filter((day) =>
+                        day.visits.every(
+                            (v) =>
+                                !v.zone ||
+                                v.zone === prepared._brick
+                        )
                     )
                     .filter((day) =>
                         spacingOk([...existing, day.date])
