@@ -767,6 +767,60 @@ export function generateEvenCombinations(dates, frequency) {
     return combinations;
 }
 
+// أيام العمل الخاصة بكل دكتور: doctor.visitDays مصفوفة أرقام أيام
+// (0 = الأحد ... 6 = السبت). فارغة أو غير موجودة أو كل الأيام السبعة
+// تعني أن الدكتور متاح في أي يوم عمل.
+export function getDoctorVisitDays(doctor) {
+    const raw = doctor && doctor.visitDays;
+    if (!Array.isArray(raw)) return null;
+    const days = [
+        ...new Set(
+            raw
+                .map((d) => Number(d))
+                .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
+        ),
+    ].sort((a, b) => a - b);
+    if (days.length === 0 || days.length === 7) return null;
+    return days;
+}
+
+function describeVisitDays(doctor) {
+    const days = getDoctorVisitDays(doctor) || [];
+    const names = getEngineLang() === "en"
+        ? ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        : ARABIC_WEEK_DAYS;
+    return days
+        .map((d) => names[d])
+        .join(getEngineLang() === "en" ? ", " : "، ");
+}
+
+function visitDaysKey(doctor) {
+    const days = getDoctorVisitDays(doctor);
+    return days ? days.join(",") : "all";
+}
+
+function isAllowedWeekday(doctor, dateOrKey) {
+    const days = getDoctorVisitDays(doctor);
+    if (!days) return true;
+    const d =
+        dateOrKey instanceof Date
+            ? dateOrKey
+            : new Date(`${dateOrKey}T00:00:00`);
+    return days.includes(d.getDay());
+}
+
+function filterDatesForDoctor(dates, doctor) {
+    const days = getDoctorVisitDays(doctor);
+    if (!days) return dates;
+    return dates.filter((entry) =>
+        days.includes(
+            entry.dayNumber !== undefined
+                ? entry.dayNumber
+                : entry.dateObject.getDay()
+        )
+    );
+}
+
 function getDoctorFrequency(doctor) {
     const value = Number(doctor.currentFrequency);
 
@@ -1042,7 +1096,10 @@ export function runPlanningAttempt({
         const combinations =
             doctor._minDate
                 ? generateEvenCombinations(
-                    availableDates.filter(
+                    filterDatesForDoctor(
+                        availableDates,
+                        doctor
+                    ).filter(
                         (entry) => entry.date >= doctor._minDate
                     ),
                     doctor._frequency
@@ -1050,7 +1107,10 @@ export function runPlanningAttempt({
                 : doctor._combinations.length > 0
                 ? doctor._combinations
                 : generateEvenCombinations(
-                    availableDates,
+                    filterDatesForDoctor(
+                        availableDates,
+                        doctor
+                    ),
                     doctor._frequency
                 );
 
@@ -1416,22 +1476,23 @@ export function runPartitionedAttempt({
         const combosFor = (doctor) => {
             if (doctor._minDate) {
                 return generateEvenCombinations(
-                    brickDates.filter(
+                    filterDatesForDoctor(brickDates, doctor).filter(
                         (entry) => entry.date >= doctor._minDate
                     ),
                     doctor._frequency
                 );
             }
-            if (!combosByFrequency.has(doctor._frequency)) {
+            const comboKey = `${doctor._frequency}|${visitDaysKey(doctor)}`;
+            if (!combosByFrequency.has(comboKey)) {
                 combosByFrequency.set(
-                    doctor._frequency,
+                    comboKey,
                     generateEvenCombinations(
-                        brickDates,
+                        filterDatesForDoctor(brickDates, doctor),
                         doctor._frequency
                     )
                 );
             }
-            return combosByFrequency.get(doctor._frequency);
+            return combosByFrequency.get(comboKey);
         };
 
         const baseOrder = [...info.list].sort(
@@ -1663,6 +1724,21 @@ export function validateVisitPlan({
             );
         }
 
+        if (getDoctorVisitDays(doctor)) {
+            const offDay = doctorVisits.filter(
+                (visit) => !isAllowedWeekday(doctor, visit.date)
+            );
+            for (const visit of offDay) {
+                errors.push(
+                    tt("doctorOffDay", {
+                        name: doctor.name,
+                        date: visit.date,
+                        days: describeVisitDays(doctor),
+                    })
+                );
+            }
+        }
+
         for (let i = 1; i < doctorVisits.length; i++) {
             const gap = getDateDifference(
                 normalizeDate(doctorVisits[i - 1].date),
@@ -1839,14 +1915,19 @@ export function generateVisitPlan({
         (doctor, index) => {
             const frequency = getDoctorFrequency(doctor);
 
+            const comboKey = `${frequency}|${visitDaysKey(doctor)}`;
+
             if (
                 frequency > 0 &&
-                !combinationsByFrequency.has(frequency)
+                !combinationsByFrequency.has(comboKey)
             ) {
                 combinationsByFrequency.set(
-                    frequency,
+                    comboKey,
                     generateEvenCombinations(
-                        availableDates,
+                        filterDatesForDoctor(
+                            availableDates,
+                            doctor
+                        ),
                         frequency
                     )
                 );
@@ -1863,7 +1944,7 @@ export function generateVisitPlan({
                 ),
                 _combinations:
                     combinationsByFrequency.get(
-                        frequency
+                        comboKey
                     ) || [],
             };
         }
@@ -2059,6 +2140,9 @@ export function generateVisitPlan({
                             day.date >= prepared._minDate
                     )
                     .filter((day) =>
+                        isAllowedWeekday(prepared, day.date)
+                    )
+                    .filter((day) =>
                         spacingOk([...existing, day.date])
                     )
                     .sort(
@@ -2128,6 +2212,9 @@ export function generateVisitPlan({
         const minDateByKey = new Map(
             (preparedDoctors || []).map((d) => [d._key, d._minDate])
         );
+        const doctorByKey = new Map(
+            (preparedDoctors || []).map((d) => [d._key, d])
+        );
         const docDates = new Map();
         for (const day of bestAttempt.days) {
             for (const v of day.visits) {
@@ -2195,6 +2282,13 @@ export function generateVisitPlan({
                         continue;
                     const minDate = minDateByKey.get(v.doctorKey);
                     if (minDate && light.date < minDate) continue;
+                    if (
+                        !isAllowedWeekday(
+                            doctorByKey.get(v.doctorKey),
+                            light.date
+                        )
+                    )
+                        continue;
                     const after = (
                         docDates.get(v.doctorKey) || []
                     )
@@ -2310,7 +2404,10 @@ export function generateVisitPlan({
 
         for (const item of preview) {
             errors.push(
-                tt("doctorScheduledVsRequired", { name: item.doctor.name, required: item.required, scheduled: item.scheduled })
+                tt("doctorScheduledVsRequired", { name: item.doctor.name, required: item.required, scheduled: item.scheduled }) +
+                    (getDoctorVisitDays(item.doctor)
+                        ? tt("doctorDaysNote", { days: describeVisitDays(item.doctor) })
+                        : "")
             );
         }
 
