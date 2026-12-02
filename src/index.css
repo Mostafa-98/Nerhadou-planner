@@ -2308,3 +2308,25 @@ textarea:focus-visible {
   color: var(--text-muted);
   font-size: 9px;
 }
+
+/* Topbar popovers (search, alerts, profile) */
+.topbar-pop-wrap { position: relative; display: flex; align-items: center; gap: 10px; }
+.topbar-pop {
+  position: absolute; top: calc(100% + 10px); inset-inline-end: 0; z-index: 60;
+  width: min(360px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto;
+  background: var(--surface, #fff); color: inherit; border: 1px solid #e2e8f0;
+  border-radius: 14px; padding: 14px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+}
+[data-theme="dark"] .topbar-pop { background: #1e293b; border-color: #334155; }
+.topbar-pop-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.topbar-pop-input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 10px; padding: 9px 12px; font: inherit; background: transparent; color: inherit; margin: 6px 0; }
+.topbar-pop-item { padding: 10px 0; border-top: 1px solid #e2e8f0; display: grid; gap: 6px; }
+.topbar-pop-muted { color: #64748b; font-size: 12.5px; margin: 0; }
+.topbar-pop-list { margin: 4px 0; padding-inline-start: 18px; font-size: 13px; }
+.topbar-pop-chips, .topbar-pop-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.topbar-chip { border: 1px solid #cbd5e1; background: transparent; color: inherit; border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+.topbar-chip:hover { background: rgba(36, 109, 169, 0.12); }
+.topbar-chip.danger { border-color: #dc2626; color: #dc2626; }
+button.profile-circle { border: 0; cursor: pointer; }
+.plan-day-flash { animation: planDayFlash 2.2s ease; }
+@keyframes planDayFlash { 0%, 60% { background: rgba(36, 109, 169, 0.18); } 100% { background: transparent; } }

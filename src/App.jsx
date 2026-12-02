@@ -29,6 +29,7 @@ function App() {
 
   const { language } = useI18n();
   const [activePage, setActivePage] = useState("لوحة التحكم");
+  const [focusRequest, setFocusRequest] = useState(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.innerWidth > 768);
 
   // Temporary States
@@ -291,6 +292,12 @@ function App() {
           setSidebarOpen={setSidebarOpen}
           theme={theme}
           toggleTheme={toggleTheme}
+          planStartDate={planStartDate}
+          planEndDate={planEndDate}
+          onJump={(date, name) => {
+            setActivePage("تخطيط الزيارات");
+            setFocusRequest({ date, name, at: Date.now() });
+          }}
         />
 
         {/* Page Content */}
@@ -318,6 +325,7 @@ function App() {
               callRate={callRate}
               zoneGroups={zoneGroups}
               areaDays={areaDays}
+              focusRequest={focusRequest}
               workingDays={workingDays}
               holidays={holidays}
               meetings={meetings}

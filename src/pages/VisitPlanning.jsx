@@ -1,5 +1,5 @@
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
     CalendarDays,
     ClipboardList,
@@ -32,6 +32,7 @@ function VisitPlanning({
     callRate,
     zoneGroups,
     areaDays,
+    focusRequest,
     workingDays,
     holidays,
     meetings,
@@ -66,6 +67,21 @@ function VisitPlanning({
         {}
     );
     const [importPreview, setImportPreview] = useState(null);
+
+    // قفزة من البحث/التنبيهات في الهيدر إلى يوم معين في الخطة.
+    useEffect(() => {
+        if (!focusRequest || !focusRequest.date) return undefined;
+        const timer = setTimeout(() => {
+            const el = document.getElementById(`plan-day-${focusRequest.date}`);
+            if (el) {
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                el.classList.remove("plan-day-flash");
+                void el.offsetWidth;
+                el.classList.add("plan-day-flash");
+            }
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [focusRequest, plan]);
     const importInputRef = useRef(null);
 
     const markDayDone = (day) => {
@@ -1088,6 +1104,7 @@ function VisitPlanning({
                         {plan.days.map((day) => (
                             <div
                                 key={day.date}
+                                id={`plan-day-${day.date}`}
                                 style={{
                                     borderBottom: "1px solid #e5e7eb",
                                     padding: "18px 0",
