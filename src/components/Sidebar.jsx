@@ -9,7 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import nerhadouLogo from "../assets/nerhadou-logo.js";
+import nerhadouLogo from "../assets/nerhadou-mark.js";
 
 const menuItems = [
   { title: "لوحة التحكم", icon: LayoutDashboard },
