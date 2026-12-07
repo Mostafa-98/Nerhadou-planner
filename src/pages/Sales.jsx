@@ -3,20 +3,22 @@ import {
   BarChart3,
   Download,
   FileSpreadsheet,
+  Layers,
   MapPinned,
   Printer,
   Target,
-  TrendingUp,
   Upload,
   X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { usePersistentState } from "../utils/usePersistentState";
 import {
-  DEFAULT_TERRITORIES,
+  DEFAULT_AREAS,
   DEFAULT_TARGETS,
   buildRows,
   cellValue,
+  matchesKeywords,
+  resolveAreaName,
 } from "../utils/salesAnalytics";
 import { exportSalesToExcel, printSalesToPdf } from "../utils/salesExporter";
 
@@ -25,24 +27,25 @@ const fmt = (value) =>
 
 const pct = (value) => `${(Number(value) || 0).toFixed(1)}%`;
 
+const FORMAT_LABEL = {
+  client: { ar: "Sales By Client", en: "Sales By Client" },
+  ledger: { ar: "دفتر الفواتير", en: "Invoice ledger" },
+};
+
 function Sales() {
   const { language } = useI18n();
   const ar = language === "ar";
 
-  const [data, setData] = usePersistentState("visit-planner-sales-data", null);
-  const [selected, setSelected] = usePersistentState(
-    "visit-planner-sales-territories",
-    DEFAULT_TERRITORIES
-  );
+  const [sources, setSources] = usePersistentState("visit-planner-sales-sources", []);
+  const [areas, setAreas] = usePersistentState("visit-planner-sales-areas", DEFAULT_AREAS);
+  const [selection, setSelection] = usePersistentState("visit-planner-sales-selection", DEFAULT_AREAS);
   const [basis, setBasis] = usePersistentState("visit-planner-sales-basis", "total");
-  const [targets, setTargets] = usePersistentState(
-    "visit-planner-sales-targets",
-    DEFAULT_TARGETS
-  );
+  const [targets, setTargets] = usePersistentState("visit-planner-sales-targets", DEFAULT_TARGETS);
 
   const [query, setQuery] = useState("");
-  const [territoryQuery, setTerritoryQuery] = useState("");
   const [sortMode, setSortMode] = useState("total");
+  const [showAreas, setShowAreas] = useState(false);
+  const [openLists, setOpenLists] = useState({});
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
   const fileRef = useRef(null);
@@ -54,143 +57,129 @@ function Sales() {
   );
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 700px)");
+    const media = window.matchMedia("(max-width: 700px)");
     const onChange = (event) => setNarrow(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
   }, []);
 
-  const selectedList = useMemo(() => {
-    if (!data) return [];
-    const chosen = new Set(selected || []);
-    return data.territories
-      .filter((territory) => chosen.has(territory))
-      .sort((a, b) => a.localeCompare(b));
-  }, [data, selected]);
-
-  const rows = useMemo(
-    () => (data ? buildRows(data, selectedList, basis) : []),
-    [data, selectedList, basis]
-  );
-
-  const visibleRows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const filtered = needle
-      ? rows.filter((row) => row.name.toLowerCase().includes(needle))
-      : rows;
-    return sortMode === "name"
-      ? [...filtered].sort((a, b) => a.name.localeCompare(b.name))
-      : filtered;
-  }, [rows, query, sortMode]);
-
-  const columnTotals = useMemo(
+  // Each source keeps its own area names: English territory codes for the
+  // client report, districts for the ledger (villages folded in).
+  const prepared = useMemo(
     () =>
-      selectedList.map((territory) =>
-        visibleRows.reduce((sum, row) => {
-          const cell = row.byTerritory.get(territory);
-          return sum + (cell ? cellValue(cell, basis) : 0);
-        }, 0)
-      ),
-    [visibleRows, selectedList, basis]
+      (sources || []).map((source) => {
+        const areaNameOf = (index) =>
+          resolveAreaName(source.areas[index], source.format, areas);
+        const names = new Set();
+        source.areas.forEach((_, index) => names.add(areaNameOf(index)));
+        const options = [...names].sort((a, b) => a.localeCompare(b));
+        return { ...source, areaNameOf, areaOptions: options };
+      }),
+    [sources, areas]
   );
 
-  const visibleTotal = useMemo(
-    () => visibleRows.reduce((sum, row) => sum + row.value, 0),
-    [visibleRows]
-  );
+  const rowsBySource = useMemo(() => {
+    const map = {};
+    prepared.forEach((source) => {
+      const chosen = selection?.[source.format] || [];
+      map[source.id] = buildRows(source, chosen, basis, source.areaNameOf);
+    });
+    return map;
+  }, [prepared, selection, basis]);
 
-  const targetRows = useMemo(
+  const visibleBySource = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const map = {};
+    Object.entries(rowsBySource).forEach(([id, rows]) => {
+      const filtered = needle
+        ? rows.filter((row) => row.name.toLowerCase().includes(needle))
+        : rows;
+      map[id] = sortMode === "name"
+        ? [...filtered].sort((a, b) => a.name.localeCompare(b.name))
+        : filtered;
+    });
+    return map;
+  }, [rowsBySource, query, sortMode]);
+
+  const summary = useMemo(
     () =>
       (targets || []).map((target) => {
-        const pattern = String(target.pattern || "").trim().toLowerCase();
-        const matched = pattern
-          ? rows.filter((row) => row.name.toLowerCase().includes(pattern))
-          : [];
-        const boxes = matched.reduce((sum, row) => sum + row.value, 0);
+        const perSource = prepared.map((source) =>
+          (rowsBySource[source.id] || [])
+            .filter((row) => matchesKeywords(row.name, target.match))
+            .reduce((sum, row) => sum + row.value, 0)
+        );
+        const boxes = perSource.reduce((sum, value) => sum + value, 0);
         const goal = Number(target.target) || 0;
         return {
           ...target,
           target: goal,
           price: Number(target.price) || 0,
-          matched: matched.map((row) => row.name),
+          perSource,
           boxes,
           pct: goal > 0 ? (boxes / goal) * 100 : 0,
         };
       }),
-    [targets, rows]
+    [targets, prepared, rowsBySource]
   );
 
   const totals = useMemo(() => {
-    const weightedBoxes = targetRows.reduce((sum, row) => sum + row.boxes * row.price, 0);
-    const weightedTargets = targetRows.reduce((sum, row) => sum + row.target * row.price, 0);
-    const boxes = targetRows.reduce((sum, row) => sum + row.boxes, 0);
-    const goals = targetRows.reduce((sum, row) => sum + row.target, 0);
+    const weightedBoxes = summary.reduce((sum, row) => sum + row.boxes * row.price, 0);
+    const weightedTargets = summary.reduce((sum, row) => sum + row.target * row.price, 0);
+    const boxes = summary.reduce((sum, row) => sum + row.boxes, 0);
+    const goals = summary.reduce((sum, row) => sum + row.target, 0);
     return {
       weighted: weightedTargets > 0 ? (weightedBoxes / weightedTargets) * 100 : 0,
       count: goals > 0 ? (boxes / goals) * 100 : 0,
     };
-  }, [targetRows]);
+  }, [summary]);
 
-  const territoryOptions = useMemo(() => {
-    if (!data) return [];
-    const needle = territoryQuery.trim().toLowerCase();
-    const chosen = new Set(selected || []);
-    // Chosen territories sit at the top so he can see the filter at a glance
-    // without scrolling through four hundred of them.
-    return [...data.territories]
-      .filter((territory) => !needle || territory.toLowerCase().includes(needle))
-      .sort((a, b) => {
-        const first = chosen.has(a) ? 0 : 1;
-        const second = chosen.has(b) ? 0 : 1;
-        return first - second || a.localeCompare(b);
-      });
-  }, [data, territoryQuery, selected]);
+  const grandTotal = useMemo(
+    () =>
+      Object.values(rowsBySource).reduce(
+        (sum, rows) => sum + rows.reduce((inner, row) => inner + row.value, 0),
+        0
+      ),
+    [rowsBySource]
+  );
 
-  const exportPayload = {
-    rows: visibleRows,
-    territories: selectedList,
-    targetRows,
-    totals,
-    language,
-    month: data?.months?.join(", ") || "",
-    basis,
-  };
+  const months = useMemo(() => {
+    const set = new Set();
+    prepared.forEach((source) => source.months.forEach((month) => set.add(month)));
+    return [...set].sort();
+  }, [prepared]);
 
   const statusText = () => {
     if (!status) return "";
     if (status.code === "loading") {
       return ar
-        ? `جاري قراءة ${status.name}… الشيت الكبير بياخد شوية ثواني، سيب الصفحة مفتوحة.`
-        : `Reading ${status.name}… a big sheet takes a few seconds, keep this page open.`;
+        ? `جاري قراءة ${status.name}${status.of ? ` (${status.index} من ${status.of})` : ""}… الملفات الكبيرة بتاخد شوية ثواني.`
+        : `Reading ${status.name}${status.of ? ` (${status.index} of ${status.of})` : ""}… big files take a few seconds.`;
     }
     if (status.code === "ok") {
       return ar
-        ? `تم قراءة ${status.rows} صف — ${status.items} صنف في ${status.territories} منطقة.`
-        : `Read ${status.rows} rows — ${status.items} items across ${status.territories} territories.`;
+        ? `تم تحميل ${status.files} ملف — ${status.rows} صف في ${status.sources} مصدر.`
+        : `Loaded ${status.files} file(s) — ${status.rows} rows across ${status.sources} source(s).`;
     }
     if (status.code === "badType") {
       return ar
-        ? "الملف لازم يكون Excel (xlsx / xls) أو CSV."
-        : "The file must be Excel (xlsx / xls) or CSV.";
+        ? "الملفات لازم تكون Excel (xlsx / xls) أو CSV."
+        : "The files must be Excel (xlsx / xls) or CSV.";
     }
     if (status.code === "worker") {
       return ar
         ? "تعذر تشغيل قارئ الملف. حدّث الصفحة وحاول تاني."
         : "The file reader could not start. Refresh the page and try again.";
     }
-    return describeError(status.reason);
-  };
-
-  const describeError = (code) => {
-    if (code === "empty") {
+    if (status.reason === "empty") {
       return ar ? "الملف فاضي أو مش مقروء." : "The file is empty or unreadable.";
     }
-    if (code === "headers") {
+    if (status.reason === "headers") {
       return ar
-        ? "مالقيتش صف العناوين. لازم يكون فيه عمود Item Name وعمود Territory Name (أو Quantity)."
-        : "Could not find the header row. The sheet needs an Item Name column and a Territory Name (or Quantity) column.";
+        ? "مالقيتش صف العناوين. لازم يكون فيه Item Name + Territory Name، أو Mat. Desc. + Sal. Dist. Desc."
+        : "Could not find the header row. The sheet needs Item Name + Territory Name, or Mat. Desc. + Sal. Dist. Desc.";
     }
-    if (code === "rows") {
+    if (status.reason === "rows") {
       return ar
         ? "الصفوف كلها فاضية — مفيش أي صنف بالكمية."
         : "Every row was empty, so there is no item data.";
@@ -198,39 +187,8 @@ function Sales() {
     return ar ? "تعذر قراءة الملف." : "The file could not be read.";
   };
 
-  const applyTerritories = (result) => {
-    const present = new Set(result.territories);
-    setSelected((current) => {
-      const kept = (current || []).filter((territory) => present.has(territory));
-      if (kept.length > 0) return kept;
-      const defaults = DEFAULT_TERRITORIES.filter((territory) => present.has(territory));
-      return defaults.length > 0 ? defaults : result.territories;
-    });
-  };
-
-  const handleFile = async (file) => {
-    if (!file) return;
-
-    if (!/\.(xlsx|xlsm|xls|csv)$/i.test(file.name)) {
-      setStatus({
-        type: "error",
-        text: ar
-          ? "الملف لازم يكون Excel (xlsx / xls) أو CSV."
-          : "The file must be Excel (xlsx / xls) or CSV.",
-      });
-      return;
-    }
-
-    setLoading(true);
-    setStatus({
-      type: "info",
-      text: ar
-        ? `جاري قراءة ${file.name}… الشيت الكبير بياخد شوية ثواني، سيب الصفحة مفتوحة.`
-        : `Reading ${file.name}… a big sheet takes a few seconds, keep this page open.`,
-    });
-
-    try {
-      const buffer = await file.arrayBuffer();
+  const readOne = (file, index, total) =>
+    new Promise((resolve, reject) => {
       const worker = new Worker(
         new URL("../workers/salesWorker.js", import.meta.url),
         { type: "module" }
@@ -239,51 +197,107 @@ function Sales() {
       worker.onmessage = (event) => {
         const payload = event.data || {};
         worker.terminate();
-        setLoading(false);
-
         if (!payload.ok) {
-          setStatus({ type: "error", code: "error", reason: payload.error });
+          reject(new Error(payload.error || "error"));
           return;
         }
-
-        setData(payload.result);
-        applyTerritories(payload.result);
-        setStatus({
-          type: "ok",
-          code: "ok",
-          rows: payload.result.rowCount.toLocaleString("en-US"),
-          items: payload.result.items.length,
-          territories: payload.result.territories.length,
-        });
+        resolve(payload.result);
       };
 
       worker.onerror = () => {
         worker.terminate();
-        setLoading(false);
-        setStatus({ type: "error", code: "worker" });
+        reject(new Error("worker"));
       };
 
-      worker.postMessage({ buffer, fileName: file.name }, [buffer]);
-    } catch {
-      setLoading(false);
-      setStatus({ type: "error", code: "error", reason: "read" });
-    }
-  };
+      setStatus({ code: "loading", name: file.name, index, of: total });
+      file
+        .arrayBuffer()
+        .then((buffer) => worker.postMessage({ buffer, fileName: file.name }, [buffer]))
+        .catch(() => {
+          worker.terminate();
+          reject(new Error("read"));
+        });
+    });
 
-  const toggleTerritory = (territory) => {
-    setSelected((current) => {
-      const list = current || [];
-      return list.includes(territory)
-        ? list.filter((item) => item !== territory)
-        : [...list, territory];
+  const handleFiles = async (fileList) => {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+
+    const valid = files.filter((file) => /\.(xlsx|xlsm|xls|csv)$/i.test(file.name));
+    if (valid.length !== files.length) {
+      setStatus({ code: "badType" });
+      return;
+    }
+
+    setLoading(true);
+    const loaded = [];
+    try {
+      for (let index = 0; index < valid.length; index += 1) {
+        // One at a time: two 90k-row sheets parsed together is a lot of
+        // memory on a phone.
+        const result = await readOne(valid[index], index + 1, valid.length);
+        loaded.push(result);
+      }
+    } catch (error) {
+      setLoading(false);
+      setStatus({ code: "error", reason: error.message });
+      return;
+    }
+
+    setLoading(false);
+
+    // A re-uploaded file replaces its earlier copy instead of doubling it.
+    setSources((current) => {
+      const kept = (current || []).filter(
+        (source) => !loaded.some((next) => next.fileName === source.fileName)
+      );
+      return [...kept, ...loaded];
+    });
+
+    // His saved areas apply straight away, so nothing has to be picked by hand.
+    setSelection((current) => {
+      const next = { ...(current || {}) };
+      loaded.forEach((source) => {
+        const configured = areas?.[source.format] || [];
+        const names = new Set();
+        source.areas.forEach((raw) => names.add(resolveAreaName(raw, source.format, areas)));
+        const present = [...names];
+        const matched = configured.filter((name) => present.includes(name));
+        next[source.format] = matched.length ? matched : present;
+      });
+      return next;
+    });
+
+    const rows = loaded.reduce((sum, source) => sum + source.rowCount, 0);
+    setStatus({
+      code: "ok",
+      files: loaded.length,
+      rows: rows.toLocaleString("en-US"),
+      sources: (sources || []).length + loaded.length,
     });
   };
 
-  const selectMySeven = () => {
-    if (!data) return;
-    const present = new Set(data.territories);
-    const defaults = DEFAULT_TERRITORIES.filter((territory) => present.has(territory));
-    setSelected(defaults.length > 0 ? defaults : data.territories);
+  const toggleArea = (format, name) => {
+    setSelection((current) => {
+      const list = current?.[format] || [];
+      const next = list.includes(name)
+        ? list.filter((item) => item !== name)
+        : [...list, name];
+      return { ...(current || {}), [format]: next };
+    });
+  };
+
+  const selectAllAreas = (format, options) => {
+    setSelection((current) => ({ ...(current || {}), [format]: options }));
+  };
+
+  const resetAreas = (format, options) => {
+    const configured = areas?.[format] || [];
+    const matched = configured.filter((name) => options.includes(name));
+    setSelection((current) => ({
+      ...(current || {}),
+      [format]: matched.length ? matched : options,
+    }));
   };
 
   const updateTarget = (id, field, value) => {
@@ -292,22 +306,48 @@ function Sales() {
     );
   };
 
-  const clearData = () => {
+  const updateAreaList = (format, text) => {
+    const list = text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    setAreas((current) => ({ ...(current || {}), [format]: list }));
+  };
+
+  const removeSource = (id) => {
+    setSources((current) => (current || []).filter((source) => source.id !== id));
+  };
+
+  const clearAll = () => {
     if (
       !window.confirm(
         ar
-          ? "تمسح بيانات البيع المحفوظة على الجهاز؟ هتحتاج ترفع الشيت تاني."
-          : "Delete the saved sales data on this device? You will need to upload the sheet again."
+          ? "تمسح كل ملفات البيع المحفوظة على الجهاز؟ هتحتاج ترفعها تاني."
+          : "Delete every saved sales file on this device? You will need to upload them again."
       )
     ) {
       return;
     }
-    setData(null);
+    setSources([]);
     setStatus(null);
     setQuery("");
   };
 
-  const productChips = DEFAULT_TARGETS;
+  const exportPayload = {
+    language,
+    basis,
+    month: months.join(", "),
+    summary,
+    totals,
+    sources: prepared.map((source) => ({
+      name: source.fileName,
+      format: source.format,
+      areas: selection?.[source.format] || [],
+      rows: visibleBySource[source.id] || [],
+    })),
+  };
+
+  const hasData = prepared.length > 0;
 
   return (
     <div className="functional-page">
@@ -316,11 +356,11 @@ function Sales() {
           <h1>{ar ? "البيع" : "Sales"}</h1>
           <p>
             {ar
-              ? "ارفع شيت Sales By Client والشيت يحسب البيع لوحده: صنف × منطقة، وأهداف الشهر."
-              : "Upload a Sales By Client sheet and the numbers work themselves out: item x territory, plus the month's targets."}
+              ? "ارفع شيتات البيع (Sales By Client ودفتر الفواتير) والبرنامج يجمعهم ويحسب البيع على مناطقك."
+              : "Upload your sales sheets (Sales By Client and the invoice ledger); the app totals them over your own areas."}
           </p>
         </div>
-        {data ? (
+        {hasData ? (
           <div className="export-actions">
             <button
               type="button"
@@ -343,7 +383,7 @@ function Sales() {
       </div>
 
       {status ? (
-        <div className={`notice-message ${status.type === "error" ? "error" : ""}`}>
+        <div className={`notice-message ${status.code === "error" || status.code === "badType" ? "error" : ""}`}>
           <span>{statusText()}</span>
           {loading ? <span className="loading-spinner" aria-hidden="true" /> : null}
         </div>
@@ -351,25 +391,26 @@ function Sales() {
 
       <div className="panel">
         <div className="panel-heading">
-          <h3>{ar ? "شيت البيع" : "Sales sheet"}</h3>
-          {data?.months?.length ? (
-            <span className="status">{data.months.join(" · ")}</span>
-          ) : null}
+          <h3>{ar ? "ملفات البيع" : "Sales files"}</h3>
+          {months.length ? <span className="status">{months.join(" · ")}</span> : null}
         </div>
 
         <input
           ref={fileRef}
           type="file"
+          multiple
           accept=".xlsx,.xls,.xlsm,.csv"
           style={{ display: "none" }}
           onChange={(event) => {
-            const file = event.target.files?.[0];
+            // Read the FileList into an array first: resetting the input's value
+            // clears the live FileList, which would leave nothing to parse.
+            const files = Array.from(event.target.files || []);
             event.target.value = "";
-            handleFile(file);
+            handleFiles(files);
           }}
         />
 
-        {!data ? (
+        {!hasData ? (
           <button
             type="button"
             className="sales-dropzone"
@@ -379,36 +420,57 @@ function Sales() {
             <span className="empty-file-icon">
               <FileSpreadsheet size={26} />
             </span>
-            <strong>{ar ? "اختار شيت Sales By Client" : "Choose a Sales By Client sheet"}</strong>
+            <strong>{ar ? "اختار شيتات البيع" : "Choose your sales sheets"}</strong>
             <span>
               {ar
-                ? "xlsx أو xls — العناوين بتتقرا بالاسم، فمش مهم رقم الصف."
-                : "xlsx or xls — columns are matched by name, so the header row can be anywhere."}
+                ? "xlsx أو xls — تقدر تختار الملفين مع بعض. العناوين بتتقرا بالاسم، والشكل بيتعرف لوحده."
+                : "xlsx or xls — you can pick both files at once. Columns are matched by name and the format is detected."}
             </span>
           </button>
         ) : (
           <>
-            <p className="sales-meta">
-              <FileSpreadsheet size={15} />
-              <span>
-                {data.fileName || (ar ? "شيت محفوظ" : "Saved sheet")} ·{" "}
-                {ar ? `${data.rowCount.toLocaleString("en-US")} صف` : `${data.rowCount.toLocaleString("en-US")} rows`} ·{" "}
-                {ar ? `${data.items.length} صنف` : `${data.items.length} items`} ·{" "}
-                {ar ? `${data.territories.length} منطقة` : `${data.territories.length} territories`}
-              </span>
-            </p>
+            <div className="sales-file-list">
+              {prepared.map((source) => (
+                <div className="sales-file-row" key={source.id}>
+                  <span className="sales-file-icon">
+                    <FileSpreadsheet size={16} />
+                  </span>
+                  <div className="sales-file-info">
+                    <strong>{source.fileName}</strong>
+                    <small>
+                      {FORMAT_LABEL[source.format]?.[ar ? "ar" : "en"] || source.format} ·{" "}
+                      {ar
+                        ? `${source.rowCount.toLocaleString("en-US")} صف`
+                        : `${source.rowCount.toLocaleString("en-US")} rows`}{" "}
+                      · {source.months.join(" · ")}
+                      {source.bonus ? ` · B.Qty ${fmt(source.bonus)}` : ""}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="sales-file-remove"
+                    onClick={() => removeSource(source.id)}
+                    aria-label={ar ? "شيل الملف" : "Remove file"}
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              ))}
+            </div>
+
             <div className="export-actions">
               <button
                 type="button"
                 className="export-button"
                 onClick={() => fileRef.current?.click()}
+                disabled={loading}
               >
                 <Upload size={15} />
-                {ar ? "تغيير الشيت" : "Replace sheet"}
+                {ar ? "أضف ملف تاني" : "Add another file"}
               </button>
-              <button type="button" className="export-button" onClick={clearData}>
+              <button type="button" className="export-button" onClick={clearAll}>
                 <X size={15} />
-                {ar ? "مسح البيانات" : "Clear data"}
+                {ar ? "مسح الكل" : "Clear all"}
               </button>
             </div>
           </>
@@ -416,12 +478,12 @@ function Sales() {
 
         <p className="sales-footnote">
           {ar
-            ? "الملف بيتقرا جوه المتصفح على جهازك. مفيش رفع لأي سيرفر، ومفيش أي تتبع."
-            : "The file is read inside your browser, on your device. Nothing is uploaded to a server, and nothing is tracked."}
+            ? "الملفات بتتقرا جوه المتصفح على جهازك. مفيش رفع لأي سيرفر، ومفيش أي تتبع."
+            : "Files are read inside your browser, on your device. Nothing is uploaded to a server, and nothing is tracked."}
         </p>
       </div>
 
-      {data ? (
+      {hasData ? (
         <>
           <div className="doctor-stats-grid">
             <div className="doctor-stat-card">
@@ -430,16 +492,16 @@ function Sales() {
               </div>
               <div>
                 <span>{ar ? "إجمالي العلب" : "Total boxes"}</span>
-                <strong>{fmt(rows.reduce((sum, row) => sum + row.value, 0))}</strong>
+                <strong>{fmt(grandTotal)}</strong>
               </div>
             </div>
             <div className="doctor-stat-card">
               <div className="stat-icon green">
-                <TrendingUp size={22} />
+                <Layers size={22} />
               </div>
               <div>
-                <span>{ar ? "أصناف ظاهرة" : "Items shown"}</span>
-                <strong>{visibleRows.length}</strong>
+                <span>{ar ? "ملفات محمّلة" : "Files loaded"}</span>
+                <strong>{prepared.length}</strong>
               </div>
             </div>
             <div className="doctor-stat-card">
@@ -447,8 +509,13 @@ function Sales() {
                 <MapPinned size={22} />
               </div>
               <div>
-                <span>{ar ? "مناطق مختارة" : "Territories"}</span>
-                <strong>{selectedList.length}</strong>
+                <span>{ar ? "المناطق المفعّلة" : "Areas applied"}</span>
+                <strong>
+                  {prepared.reduce(
+                    (sum, source) => sum + (selection?.[source.format] || []).length,
+                    0
+                  )}
+                </strong>
               </div>
             </div>
             <div className="doctor-stat-card">
@@ -464,113 +531,7 @@ function Sales() {
 
           <div className="panel">
             <div className="panel-heading">
-              <h3>{ar ? "الفلتر" : "Filters"}</h3>
-              <span className="status">
-                {selectedList.length} / {data.territories.length}
-              </span>
-            </div>
-
-            <div className="sales-filter-grid">
-              <div>
-                <label className="sales-label">
-                  {ar ? "المناطق" : "Territories"}
-                </label>
-                <div className="sales-chip-row">
-                  <button type="button" className="sales-chip" onClick={selectMySeven}>
-                    {ar ? "السبعة بتوعي" : "My seven"}
-                  </button>
-                  <button
-                    type="button"
-                    className="sales-chip"
-                    onClick={() => setSelected(data.territories)}
-                  >
-                    {ar ? "كل المناطق" : "All"}
-                  </button>
-                  <button type="button" className="sales-chip" onClick={() => setSelected([])}>
-                    {ar ? "مسح" : "None"}
-                  </button>
-                </div>
-
-                <input
-                  className="sales-input"
-                  type="search"
-                  value={territoryQuery}
-                  onChange={(event) => setTerritoryQuery(event.target.value)}
-                  placeholder={ar ? "دور على منطقة…" : "Find a territory…"}
-                />
-
-                <div className="sales-territory-list">
-                  {territoryOptions.map((territory) => (
-                    <button
-                      key={territory}
-                      type="button"
-                      className={`sales-chip ${
-                        selectedList.includes(territory) ? "active" : ""
-                      }`}
-                      onClick={() => toggleTerritory(territory)}
-                    >
-                      {territory || (ar ? "بدون منطقة" : "Unassigned")}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="sales-label">{ar ? "الصنف" : "Product"}</label>
-                <input
-                  className="sales-input"
-                  type="search"
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={ar ? "اكتب اسم الصنف…" : "Type an item name…"}
-                />
-                <div className="sales-chip-row" style={{ marginTop: 8 }}>
-                  {productChips.map((chip) => (
-                    <button
-                      key={chip.id}
-                      type="button"
-                      className={`sales-chip ${
-                        query.trim().toLowerCase() === chip.pattern.toLowerCase() ? "active" : ""
-                      }`}
-                      onClick={() =>
-                        setQuery(
-                          query.trim().toLowerCase() === chip.pattern.toLowerCase()
-                            ? ""
-                            : chip.pattern
-                        )
-                      }
-                    >
-                      {chip.label}
-                    </button>
-                  ))}
-                </div>
-
-                <label className="sales-label" style={{ marginTop: 14 }}>
-                  {ar ? "أساس الحساب" : "Quantity basis"}
-                </label>
-                <div className="sales-chip-row">
-                  <button
-                    type="button"
-                    className={`sales-chip ${basis === "total" ? "active" : ""}`}
-                    onClick={() => setBasis("total")}
-                  >
-                    {ar ? "الكمية الإجمالية (كمية + مجاني)" : "Total quantity (qty + free)"}
-                  </button>
-                  <button
-                    type="button"
-                    className={`sales-chip ${basis === "quantity" ? "active" : ""}`}
-                    onClick={() => setBasis("quantity")}
-                  >
-                    {ar ? "الكمية فقط" : "Quantity only"}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="panel">
-            <div className="panel-heading">
-              <h3>{ar ? "الأهداف" : "Targets"}</h3>
+              <h3>{ar ? "الأهداف والملخص" : "Targets and summary"}</h3>
               <span className="status">
                 {ar ? "موزون" : "Weighted"} {pct(totals.weighted)} · {ar ? "بالعدد" : "Count"}{" "}
                 {pct(totals.count)}
@@ -579,8 +540,8 @@ function Sales() {
 
             <p className="sales-footnote">
               {ar
-                ? "الأرقام على المناطق المختارة وأساس الحساب الحالي. الفلتر بتاع الصنف مش بيأثر هنا."
-                : "Numbers use the selected territories and the current basis. The product search does not affect this block."}
+                ? "كل ملف لوحده وجنبه الإجمالي. الأرقام على المناطق المفعّلة وأساس الحساب الحالي."
+                : "Each file on its own next to the combined figure. Numbers use the applied areas and the current basis."}
             </p>
 
             <div className="sales-table-scroll">
@@ -588,32 +549,32 @@ function Sales() {
                 <thead>
                   <tr>
                     <th>{ar ? "المنتج" : "Product"}</th>
-                    <th>{ar ? "كلمة المطابقة" : "Match"}</th>
-                    <th>{ar ? "العلب" : "Boxes"}</th>
+                    {prepared.map((source) => (
+                      <th key={source.id} className="sales-file-col" title={source.fileName}>
+                        {source.fileName}
+                      </th>
+                    ))}
+                    <th>{ar ? "الإجمالي" : "Combined"}</th>
                     <th>{ar ? "التارجت" : "Target"}</th>
-                    <th>{ar ? "السعر" : "Price"}</th>
                     <th>{ar ? "النسبة" : "%"}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {targetRows.map((row) => (
+                  {summary.map((row) => (
                     <tr key={row.id}>
                       <td>
                         <strong>{row.label}</strong>
-                        {row.matched.length > 1 ? (
-                          <small className="sales-match-note">{row.matched.join(" · ")}</small>
-                        ) : null}
-                      </td>
-                      <td>
                         <input
-                          className="sales-input sales-input-sm"
-                          value={row.pattern}
-                          onChange={(event) =>
-                            updateTarget(row.id, "pattern", event.target.value)
-                          }
+                          className="sales-input sales-input-sm sales-match-input"
+                          value={row.match}
+                          onChange={(event) => updateTarget(row.id, "match", event.target.value)}
+                          aria-label={ar ? "كلمة المطابقة" : "Match words"}
                         />
                       </td>
-                      <td>{fmt(row.boxes)}</td>
+                      {row.perSource.map((value, index) => (
+                        <td key={prepared[index].id}>{fmt(value)}</td>
+                      ))}
+                      <td className="sales-combined-cell">{fmt(row.boxes)}</td>
                       <td>
                         <input
                           className="sales-input sales-input-sm"
@@ -629,7 +590,6 @@ function Sales() {
                           }
                         />
                       </td>
-                      <td>{fmt(row.price)}</td>
                       <td>
                         <span
                           className={`sales-pct ${row.pct >= 100 ? "good" : row.pct >= 70 ? "mid" : "low"}`}
@@ -640,111 +600,335 @@ function Sales() {
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr>
+                    <th>{ar ? "الإجمالي" : "Total"}</th>
+                    {prepared.map((source, index) => (
+                      <td key={source.id}>
+                        {fmt(summary.reduce((sum, row) => sum + row.perSource[index], 0))}
+                      </td>
+                    ))}
+                    <td className="sales-combined-cell">
+                      {fmt(summary.reduce((sum, row) => sum + row.boxes, 0))}
+                    </td>
+                    <td>{fmt(summary.reduce((sum, row) => sum + row.target, 0))}</td>
+                    <td>{pct(totals.count)}</td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
 
           <div className="panel">
             <div className="panel-heading">
-              <h3>{ar ? "الصنف × المنطقة" : "Item x Territory"}</h3>
-              <select
-                className="sales-select"
-                value={sortMode}
-                onChange={(event) => setSortMode(event.target.value)}
+              <h3>{ar ? "الفلتر والمناطق" : "Filters and areas"}</h3>
+              <button
+                type="button"
+                className="sales-chip"
+                onClick={() => setShowAreas((current) => !current)}
               >
-                <option value="total">{ar ? "الأكثر بيعًا" : "Highest first"}</option>
-                <option value="name">{ar ? "أبجدي" : "A to Z"}</option>
-              </select>
+                {showAreas ? (ar ? "إخفاء المناطق" : "Hide areas") : ar ? "تعديل المناطق" : "Edit areas"}
+              </button>
             </div>
 
-            {selectedList.length === 0 ? (
-              <p>
-                {ar
-                  ? "اختار منطقة واحدة على الأقل من الفلتر فوق."
-                  : "Pick at least one territory in the filter above."}
-              </p>
-            ) : narrow ? (
-              <div className="sales-cards">
-                {visibleRows.map((row) => (
-                  <div className="sales-card" key={row.index}>
-                    <div className="sales-card-head">
-                      <strong>{row.name}</strong>
-                      <span>{fmt(row.value)}</span>
+            <div className="sales-filter-grid">
+              <div>
+                <label className="sales-label">{ar ? "الصنف" : "Product"}</label>
+                <input
+                  className="sales-input"
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={ar ? "اكتب اسم الصنف…" : "Type an item name…"}
+                />
+                <div className="sales-chip-row" style={{ marginTop: 8 }}>
+                  {targets.map((chip) => {
+                    const first = String(chip.match || "").split(",")[0].trim();
+                    const active = query.trim().toLowerCase() === first.toLowerCase();
+                    return (
+                      <button
+                        key={chip.id}
+                        type="button"
+                        className={`sales-chip ${active ? "active" : ""}`}
+                        onClick={() => setQuery(active ? "" : first)}
+                      >
+                        {chip.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <label className="sales-label" style={{ marginTop: 14 }}>
+                  {ar ? "أساس الحساب" : "Quantity basis"}
+                </label>
+                <div className="sales-chip-row">
+                  <button
+                    type="button"
+                    className={`sales-chip ${basis === "total" ? "active" : ""}`}
+                    onClick={() => setBasis("total")}
+                  >
+                    {ar ? "الكمية الإجمالية" : "Total quantity"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`sales-chip ${basis === "quantity" ? "active" : ""}`}
+                    onClick={() => setBasis("quantity")}
+                  >
+                    {ar ? "الكمية فقط" : "Quantity only"}
+                  </button>
+                </div>
+
+                <label className="sales-label" style={{ marginTop: 14 }}>
+                  {ar ? "ترتيب" : "Sort"}
+                </label>
+                <select
+                  className="sales-select"
+                  value={sortMode}
+                  onChange={(event) => setSortMode(event.target.value)}
+                >
+                  <option value="total">{ar ? "الأكثر بيعًا" : "Highest first"}</option>
+                  <option value="name">{ar ? "أبجدي" : "A to Z"}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="sales-label">
+                  {ar ? "المناطق المفعّلة" : "Applied areas"}
+                </label>
+                {prepared.map((source) => {
+                  const chosen = new Set(selection?.[source.format] || []);
+                  const appliedNames = source.areaOptions.filter((name) => chosen.has(name));
+                  return (
+                    <div key={source.id} className="sales-area-block">
+                      <div className="sales-area-head">
+                        <strong>
+                          {FORMAT_LABEL[source.format]?.[ar ? "ar" : "en"] || source.format}
+                        </strong>
+                        <span>
+                          {chosen.size} / {source.areaOptions.length}
+                        </span>
+                      </div>
+                      <div className="sales-chip-row">
+                        <button
+                          type="button"
+                          className="sales-chip"
+                          onClick={() => resetAreas(source.format, source.areaOptions)}
+                        >
+                          {ar ? "مناطقى المحفوظة" : "My saved areas"}
+                        </button>
+                        <button
+                          type="button"
+                          className="sales-chip"
+                          onClick={() => selectAllAreas(source.format, source.areaOptions)}
+                        >
+                          {ar ? "الكل" : "All"}
+                        </button>
+                        <button
+                          type="button"
+                          className="sales-chip"
+                          onClick={() => selectAllAreas(source.format, [])}
+                        >
+                          {ar ? "مسح" : "None"}
+                        </button>
+                      </div>
+                      <div className="sales-territory-list">
+                        {(openLists[source.format] ? source.areaOptions : appliedNames).map((name) => (
+                          <button
+                            key={name}
+                            type="button"
+                            className={`sales-chip ${chosen.has(name) ? "active" : ""}`}
+                            onClick={() => toggleArea(source.format, name)}
+                          >
+                            {name || (ar ? "بدون منطقة" : "Unassigned")}
+                          </button>
+                        ))}
+                        {!appliedNames.length ? (
+                          <span className="sales-empty-note">
+                            {ar
+                              ? "مفيش مناطق مفعّلة — اضغط «مناطقى المحفوظة» أو «الكل»."
+                              : "No areas applied yet. Use My saved areas or All."}
+                          </span>
+                        ) : null}
+                      </div>
+                      {source.areaOptions.length > appliedNames.length ? (
+                        <button
+                          type="button"
+                          className="sales-chip sales-chip-ghost"
+                          onClick={() =>
+                            setOpenLists((current) => ({
+                              ...current,
+                              [source.format]: !current[source.format],
+                            }))
+                          }
+                        >
+                          {openLists[source.format]
+                            ? ar
+                              ? "إخفاء باقي المناطق"
+                              : "Hide the rest"
+                            : ar
+                              ? `عرض كل المناطق (${source.areaOptions.length})`
+                              : `Show all areas (${source.areaOptions.length})`}
+                        </button>
+                      ) : null}
                     </div>
-                    {selectedList
-                      .filter((territory) => {
-                        const cell = row.byTerritory.get(territory);
-                        return cell && cellValue(cell, basis) !== 0;
-                      })
-                      .map((territory) => (
-                        <div className="sales-card-line" key={territory}>
-                          <span>{territory}</span>
-                          <b>{fmt(cellValue(row.byTerritory.get(territory), basis))}</b>
-                        </div>
-                      ))}
-                  </div>
-                ))}
-                <div className="sales-card sales-card-total">
-                  <div className="sales-card-head">
-                    <strong>{ar ? "الإجمالي" : "Total"}</strong>
-                    <span>{fmt(visibleTotal)}</span>
-                  </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {showAreas ? (
+              <div className="sales-area-settings">
+                <div>
+                  <label className="sales-label">
+                    {ar
+                      ? "مناطق Sales By Client (كود التيريتوري، سطر لكل واحد)"
+                      : "Sales By Client territories (one code per line)"}
+                  </label>
+                  <textarea
+                    className="sales-textarea"
+                    rows={7}
+                    value={(areas?.client || []).join("\n")}
+                    onChange={(event) => updateAreaList("client", event.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="sales-label">
+                    {ar
+                      ? "مناطق دفتر الفواتير (اسم المنطقة، سطر لكل واحد)"
+                      : "Invoice ledger districts (one name per line)"}
+                  </label>
+                  <textarea
+                    className="sales-textarea"
+                    rows={9}
+                    value={(areas?.ledger || []).join("\n")}
+                    onChange={(event) => updateAreaList("ledger", event.target.value)}
+                  />
+                  <p className="sales-footnote">
+                    {ar
+                      ? "الصف بيدخل المنطقة لو اسم المنطقة مساوي للاسم ده أو منتهي بـ \" - الاسم\" (قرية - مركز)."
+                      : 'A row belongs to a district when its value equals the name or ends with " - <name>" (village - district).'}
+                  </p>
                 </div>
               </div>
-            ) : (
-              <div className="sales-matrix-wrap">
-                <table className="sales-matrix">
-                  <thead>
-                    <tr>
-                      <th className="sales-sticky-col">{ar ? "الصنف" : "Item"}</th>
-                      {selectedList.map((territory) => (
-                        <th key={territory}>{territory}</th>
-                      ))}
-                      <th className="sales-total-col">{ar ? "الإجمالي" : "Total"}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleRows.length === 0 ? (
-                      <tr>
-                        <td className="sales-sticky-col" colSpan={selectedList.length + 2}>
-                          {ar ? "مفيش صنف مطابق للبحث." : "No item matches the search."}
-                        </td>
-                      </tr>
-                    ) : (
-                      visibleRows.map((row) => (
-                        <tr key={row.index}>
-                          <th className="sales-sticky-col" scope="row">
-                            {row.name}
-                          </th>
-                          {selectedList.map((territory) => {
-                            const cell = row.byTerritory.get(territory);
-                            const value = cell ? cellValue(cell, basis) : 0;
-                            return (
-                              <td key={territory} className={value ? "" : "sales-zero"}>
-                                {value ? fmt(value) : "–"}
-                              </td>
-                            );
-                          })}
-                          <td className="sales-total-col">{fmt(row.value)}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr>
-                      <th className="sales-sticky-col" scope="row">
-                        {ar ? "الإجمالي" : "Total"}
-                      </th>
-                      {columnTotals.map((value, index) => (
-                        <td key={selectedList[index]}>{fmt(value)}</td>
-                      ))}
-                      <td className="sales-total-col">{fmt(visibleTotal)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            )}
+            ) : null}
           </div>
+
+          {prepared.map((source) => {
+            const chosen = selection?.[source.format] || [];
+            const rows = visibleBySource[source.id] || [];
+            const columns = source.areaOptions.filter((name) => chosen.includes(name));
+            const visibleTotal = rows.reduce((sum, row) => sum + row.value, 0);
+            const columnTotals = columns.map((name) =>
+              rows.reduce((sum, row) => {
+                const cell = row.byArea.get(name);
+                return sum + (cell ? cellValue(cell, basis) : 0);
+              }, 0)
+            );
+
+            return (
+              <div className="panel" key={source.id}>
+                <div className="panel-heading">
+                  <h3>
+                    {source.fileName}
+                    <span className="sales-format-badge">
+                      {FORMAT_LABEL[source.format]?.[ar ? "ar" : "en"] || source.format}
+                    </span>
+                  </h3>
+                  <span className="status">
+                    {ar ? "إجمالي الملف" : "File total"} {fmt(visibleTotal)}
+                  </span>
+                </div>
+
+                {columns.length === 0 ? (
+                  <p>
+                    {ar
+                      ? "مفيش منطقة مفعّلة للملف ده. اختار منطقة من الفلتر فوق."
+                      : "No area is applied to this file. Pick one in the filter above."}
+                  </p>
+                ) : narrow ? (
+                  <div className="sales-cards">
+                    {rows.map((row) => (
+                      <div className="sales-card" key={row.index}>
+                        <div className="sales-card-head">
+                          <strong>{row.name}</strong>
+                          <span>{fmt(row.value)}</span>
+                        </div>
+                        {columns
+                          .filter((name) => {
+                            const cell = row.byArea.get(name);
+                            return cell && cellValue(cell, basis) !== 0;
+                          })
+                          .map((name) => (
+                            <div className="sales-card-line" key={name}>
+                              <span>{name}</span>
+                              <b>{fmt(cellValue(row.byArea.get(name), basis))}</b>
+                            </div>
+                          ))}
+                      </div>
+                    ))}
+                    <div className="sales-card sales-card-total">
+                      <div className="sales-card-head">
+                        <strong>{ar ? "إجمالي الملف" : "File total"}</strong>
+                        <span>{fmt(visibleTotal)}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="sales-matrix-wrap">
+                    <table className="sales-matrix">
+                      <thead>
+                        <tr>
+                          <th className="sales-sticky-col">{ar ? "الصنف" : "Item"}</th>
+                          {columns.map((name) => (
+                            <th key={name}>{name}</th>
+                          ))}
+                          <th className="sales-total-col">{ar ? "الإجمالي" : "Total"}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.length === 0 ? (
+                          <tr>
+                            <td className="sales-sticky-col" colSpan={columns.length + 2}>
+                              {ar ? "مفيش صنف مطابق للبحث." : "No item matches the search."}
+                            </td>
+                          </tr>
+                        ) : (
+                          rows.map((row) => (
+                            <tr key={row.index}>
+                              <th className="sales-sticky-col" scope="row">
+                                {row.name}
+                              </th>
+                              {columns.map((name) => {
+                                const cell = row.byArea.get(name);
+                                const value = cell ? cellValue(cell, basis) : 0;
+                                return (
+                                  <td key={name} className={value ? "" : "sales-zero"}>
+                                    {value ? fmt(value) : "–"}
+                                  </td>
+                                );
+                              })}
+                              <td className="sales-total-col">{fmt(row.value)}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <th className="sales-sticky-col" scope="row">
+                            {ar ? "الإجمالي" : "Total"}
+                          </th>
+                          {columnTotals.map((value, index) => (
+                            <td key={columns[index]}>{fmt(value)}</td>
+                          ))}
+                          <td className="sales-total-col">{fmt(visibleTotal)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </>
       ) : null}
 
