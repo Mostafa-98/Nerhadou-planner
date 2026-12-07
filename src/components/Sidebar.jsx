@@ -5,6 +5,7 @@ import {
   MapPinned,
   ClipboardList,
   BarChart3,
+  TrendingUp,
   Settings,
   UserRound,
 } from "lucide-react";
@@ -19,6 +20,7 @@ const menuItems = [
   { title: "تخطيط الزيارات", icon: ClipboardList },
   { title: "البلان الشهري", icon: CalendarDays },
   { title: "تحليل الأداء", icon: BarChart3 },
+  { title: "البيع", icon: TrendingUp },
   { title: "الإعدادات", icon: Settings },
 ];
 
@@ -32,6 +34,7 @@ function Sidebar({ activePage, setActivePage, sidebarOpen }) {
     "تخطيط الزيارات": t("planning"),
     "البلان الشهري": t("monthly"),
     "تحليل الأداء": t("performance"),
+    "البيع": t("sales"),
     "الإعدادات": t("settings"),
   };
 
