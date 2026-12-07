@@ -24,6 +24,10 @@ import {
 import { exportSalesToExcel, printSalesToPdf } from "../utils/salesExporter";
 import "../sales.css";
 
+// Bumped on every deploy of this page: the label on screen is how we tell
+// which build a device is actually running.
+const BUILD_TAG = "2026-12-07.5";
+
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
 
@@ -95,14 +99,37 @@ function Sales() {
     [liveSources, areas]
   );
 
+  // An area list saved from an earlier file can match nothing in a new one.
+  // Rather than showing an empty page, fall back to his own saved areas (and
+  // to the file's own areas only if even those miss) and say so, so the list
+  // can be re-picked. A list he cleared on purpose stays cleared.
+  const { chosenAreas, areaFallback } = useMemo(() => {
+    const map = {};
+    const fallback = {};
+    prepared.forEach((source) => {
+      const stored = selection?.[source.format];
+      const chosen = (stored || []).filter((name) => source.areaOptions.includes(name));
+      const stale = Array.isArray(stored) && stored.length > 0 && chosen.length === 0;
+      if (!stale) {
+        map[source.format] = chosen;
+        return;
+      }
+      const saved = (areas?.[source.format] || []).filter((name) =>
+        source.areaOptions.includes(name)
+      );
+      map[source.format] = saved.length ? saved : source.areaOptions;
+      fallback[source.format] = true;
+    });
+    return { chosenAreas: map, areaFallback: fallback };
+  }, [prepared, selection, areas]);
+
   const rowsBySource = useMemo(() => {
     const map = {};
     prepared.forEach((source) => {
-      const chosen = selection?.[source.format] || [];
-      map[source.id] = buildRows(source, chosen, basis, source.areaNameOf);
+      map[source.id] = buildRows(source, chosenAreas[source.format] || [], basis, source.areaNameOf);
     });
     return map;
-  }, [prepared, selection, basis]);
+  }, [prepared, chosenAreas, basis]);
 
   const mineMatchers = useMemo(
     () => (targets || []).map((target) => target.match).filter(Boolean),
@@ -391,6 +418,9 @@ function Sales() {
       <div className="welcome-section">
         <div>
           <h1>{ar ? "البيع" : "Sales"}</h1>
+          <p className="sales-build">
+            {ar ? "نسخة" : "build"} {BUILD_TAG}
+          </p>
           <p>
             {ar
               ? "ارفع شيتات البيع (Sales By Client ودفتر الفواتير) والبرنامج يجمعهم ويحسب البيع على مناطقك."
@@ -886,7 +916,7 @@ function Sales() {
           </div>
 
           {prepared.map((source) => {
-            const chosen = selection?.[source.format] || [];
+            const chosen = chosenAreas[source.format] || [];
             const rows = visibleBySource[source.id] || [];
             const columns = source.areaOptions.filter((name) => chosen.includes(name));
             const visibleTotal = rows.reduce((sum, row) => sum + row.value, 0);
@@ -911,6 +941,14 @@ function Sales() {
                     {ar ? "إجمالي الملف" : "File total"} {fmt(visibleTotal)}
                   </span>
                 </div>
+
+                {areaFallback[source.format] ? (
+                  <p className="sales-footnote sales-fallback-note">
+                    {ar
+                      ? "المناطق المحفوظة ملهاش تطابق في الملف ده، فبيتعرض كل مناطق الملف. اختار مناطقك من الفلتر فوق واتحفظ."
+                      : "The saved area list does not match this file, so every area in the file is shown. Pick your areas in the filter above and they are saved."}
+                  </p>
+                ) : null}
 
                 {rows.length === 0 ? (
                   <div className="sales-empty-block">
