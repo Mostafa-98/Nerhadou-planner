@@ -277,3 +277,15 @@
   font-variant-numeric: tabular-nums;
   color: var(--text);
 }
+
+.sales-build {
+  margin: 2px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-soft);
+}
+
+.sales-fallback-note {
+  margin: 0 0 10px;
+  color: var(--text);
+}
