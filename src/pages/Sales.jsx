@@ -21,6 +21,7 @@ import {
   resolveAreaName,
 } from "../utils/salesAnalytics";
 import { exportSalesToExcel, printSalesToPdf } from "../utils/salesExporter";
+import "../sales.css";
 
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
