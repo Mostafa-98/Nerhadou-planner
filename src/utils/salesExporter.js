@@ -7,73 +7,99 @@ function escapeHtml(value) {
         .replace(/>/g, "&gt;");
 }
 
-function matrixAoA(payload) {
-    const { rows, territories, language, basis } = payload;
+function sourceSheet(payload, source) {
+    const { basis, language } = payload;
     const ar = language === "ar";
-    const itemHeader = ar ? "الصنف" : "Item";
-    const totalHeader = ar ? "الإجمالي" : "Total";
-    const head = [itemHeader, ...territories, totalHeader];
-
-    const body = rows.map((row) => [
+    const areas = source.areas;
+    const head = [ar ? "الصنف" : "Item", ...areas, ar ? "الإجمالي" : "Total"];
+    const body = source.rows.map((row) => [
         row.name,
-        ...territories.map((territory) => {
-            const cell = row.byTerritory.get(territory);
+        ...areas.map((area) => {
+            const cell = row.byArea.get(area);
             return cell ? (basis === "quantity" ? cell[3] : cell[2]) : 0;
         }),
         row.value,
     ]);
-
     const totals = [
         ar ? "الإجمالي" : "Total",
-        ...territories.map((territory) =>
-            rows.reduce((sum, row) => {
-                const cell = row.byTerritory.get(territory);
+        ...areas.map((area) =>
+            source.rows.reduce((sum, row) => {
+                const cell = row.byArea.get(area);
                 return sum + (cell ? (basis === "quantity" ? cell[3] : cell[2]) : 0);
             }, 0)
         ),
-        rows.reduce((sum, row) => sum + row.value, 0),
+        source.rows.reduce((sum, row) => sum + row.value, 0),
     ];
+    return { head, body, totals };
+}
 
+function summaryRows(payload) {
+    const ar = payload.language === "ar";
+    const head = [
+        ar ? "المنتج" : "Product",
+        ...payload.sources.map((source) => source.name),
+        ar ? "الإجمالي" : "Combined",
+        ar ? "التارجت" : "Target",
+        ar ? "النسبة" : "%",
+    ];
+    const body = payload.summary.map((row) => [
+        row.label,
+        ...row.perSource,
+        row.boxes,
+        row.target,
+        Number(row.pct.toFixed(1)),
+    ]);
+    const totals = [
+        ar ? "الإجمالي" : "Total",
+        ...payload.sources.map((_, index) =>
+            payload.summary.reduce((sum, row) => sum + row.perSource[index], 0)
+        ),
+        payload.summary.reduce((sum, row) => sum + row.boxes, 0),
+        payload.summary.reduce((sum, row) => sum + row.target, 0),
+        Number(payload.totals.count.toFixed(1)),
+    ];
     return { head, body, totals };
 }
 
 export function exportSalesToExcel(payload) {
-    const { targetRows, totals, language, month, basis } = payload;
+    const { language, totals, month, basis } = payload;
     const ar = language === "ar";
-    const { head, body, totals: matrixTotals } = matrixAoA(payload);
+    const summary = summaryRows(payload);
+    const workbook = XLSX.utils.book_new();
 
-    const targetSheet = XLSX.utils.aoa_to_sheet([
-        [ar ? "المنتج" : "Product", ar ? "العلب" : "Boxes", ar ? "التارجت" : "Target", ar ? "النسبة" : "%"],
-        ...targetRows.map((row) => [
-            row.label,
-            row.boxes,
-            row.target,
-            row.target > 0 ? Number(((row.boxes / row.target) * 100).toFixed(1)) : 0,
-        ]),
+    const summarySheet = XLSX.utils.aoa_to_sheet([
+        summary.head,
+        ...summary.body,
+        [],
+        summary.totals,
         [],
         [ar ? "النسبة الموزونة" : "Weighted %", Number(totals.weighted.toFixed(1))],
         [ar ? "النسبة بالعدد" : "Count %", Number(totals.count.toFixed(1))],
     ]);
-    targetSheet["!cols"] = [{ wch: 22 }, { wch: 12 }, { wch: 12 }, { wch: 10 }];
-
-    const matrixSheet = XLSX.utils.aoa_to_sheet([head, ...body, matrixTotals]);
-    matrixSheet["!cols"] = [
-        { wch: 34 },
-        ...payload.territories.map(() => ({ wch: 16 })),
+    summarySheet["!cols"] = [
+        { wch: 24 },
+        ...payload.sources.map(() => ({ wch: 22 })),
         { wch: 12 },
+        { wch: 10 },
+        { wch: 10 },
     ];
-
-    const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
         workbook,
-        targetSheet,
+        summarySheet,
         ar ? "الأهداف" : "Targets"
     );
-    XLSX.utils.book_append_sheet(
-        workbook,
-        matrixSheet,
-        ar ? "المصفوفة" : "Matrix"
-    );
+
+    payload.sources.forEach((source, index) => {
+        const sheet = sourceSheet(payload, source);
+        const worksheet = XLSX.utils.aoa_to_sheet([sheet.head, ...sheet.body, sheet.totals]);
+        worksheet["!cols"] = [
+            { wch: 38 },
+            ...source.areas.map(() => ({ wch: 16 })),
+            { wch: 12 },
+        ];
+        const name = `${index + 1}-${source.format}`.slice(0, 31);
+        XLSX.utils.book_append_sheet(workbook, worksheet, name);
+    });
 
     const fileName = `sales-${month || "summary"}-${basis}.xlsx`;
     const buffer = XLSX.write(workbook, { bookType: "xlsx", type: "array" });
@@ -107,33 +133,28 @@ export function exportSalesToExcel(payload) {
 }
 
 export function printSalesToPdf(payload) {
-    const { targetRows, totals, language, month, basis } = payload;
+    const { language, totals, month, basis } = payload;
     const ar = language === "ar";
-    const { head, body, totals: matrixTotals } = matrixAoA(payload);
+    const summary = summaryRows(payload);
     const title = ar ? "تقرير البيع" : "Sales Report";
     const basisLabel =
         basis === "quantity"
             ? ar ? "الكمية فقط" : "Quantity only"
-            : ar ? "الكمية الإجمالية (كمية + مجاني)" : "Total quantity (qty + free)";
+            : ar ? "الكمية الإجمالية" : "Total quantity";
 
     const cell = (value, tag) => `<${tag}>${escapeHtml(value)}</${tag}>`;
-    const rowsHtml = [head, ...body, matrixTotals]
-        .map(
-            (row, index) =>
-                `<tr class="${index === body.length + 1 ? "total" : ""}">${row
-                    .map((value) => cell(value, "td"))
-                    .join("")}</tr>`
-        )
-        .join("\n");
+    const tableHtml = (head, body, footer) =>
+        `<table><thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead>
+<tbody>${body
+            .map((row) => `<tr>${row.map((value) => cell(value, "td")).join("")}</tr>`)
+            .join("\n")}</tbody>
+<tfoot><tr class="total">${footer.map((value) => cell(value, "td")).join("")}</tr></tfoot></table>`;
 
-    const targetsHtml = targetRows
-        .map(
-            (row) =>
-                `<tr>${cell(row.label, "td")}${cell(row.boxes, "td")}${cell(
-                    row.target,
-                    "td"
-                )}${cell(`${row.pct.toFixed(1)}%`, "td")}</tr>`
-        )
+    const detail = payload.sources
+        .map((source) => {
+            const sheet = sourceSheet(payload, source);
+            return `<h2>${escapeHtml(source.name)}</h2>${tableHtml(sheet.head, sheet.body, sheet.totals)}`;
+        })
         .join("\n");
 
     const html = `<!DOCTYPE html>
@@ -144,9 +165,9 @@ export function printSalesToPdf(payload) {
 <style>
   body { font-family: "Segoe UI", Tahoma, Arial, sans-serif; margin: 24px; color: #17293e; }
   h1 { font-size: 20px; margin: 0 0 4px; }
-  h2 { font-size: 15px; margin: 22px 0 8px; }
-  p { margin: 0 0 16px; color: #5b6b7f; font-size: 13px; }
-  table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 8px; }
+  h2 { font-size: 14px; margin: 20px 0 8px; }
+  p { margin: 0 0 14px; color: #5b6b7f; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 10px; }
   th, td { border: 1px solid #d5dee8; padding: 5px 7px; text-align: ${ar ? "right" : "left"}; }
   th { background: #eef3f9; }
   tr.total td { background: #eef3f9; font-weight: 700; }
@@ -155,18 +176,10 @@ export function printSalesToPdf(payload) {
 </head>
 <body>
 <h1>${title}</h1>
-<p>${escapeHtml(month || "")} &middot; ${escapeHtml(basisLabel)} &middot; ${payload.territories.length} ${ar ? "منطقة" : "territories"}</p>
-<h2>${ar ? "الأهداف" : "Targets"}</h2>
-<table>
-<thead><tr><th>${ar ? "المنتج" : "Product"}</th><th>${ar ? "العلب" : "Boxes"}</th><th>${ar ? "التارجت" : "Target"}</th><th>${ar ? "النسبة" : "%"}</th></tr></thead>
-<tbody>${targetsHtml}</tbody>
-</table>
+<p>${escapeHtml(month || "")} &middot; ${escapeHtml(basisLabel)}</p>
+${tableHtml(summary.head, summary.body, summary.totals)}
 <p>${ar ? "النسبة الموزونة" : "Weighted"}: ${totals.weighted.toFixed(1)}% &middot; ${ar ? "بالعدد" : "Count"}: ${totals.count.toFixed(1)}%</p>
-<h2>${ar ? "الصنف × المنطقة" : "Item x Territory"}</h2>
-<table>
-<thead><tr>${head.map((value) => `<th>${escapeHtml(value)}</th>`).join("")}</tr></thead>
-<tbody>${rowsHtml}</tbody>
-</table>
+${detail}
 <p>${ar ? "مشروع شخصي — غير تابع لشركة نيرهادو إنترناشيونال" : "Personal project — not affiliated with Nerhadou International"}</p>
 <script>window.onload = function () { window.print(); };</script>
 </body>
