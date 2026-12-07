@@ -14,6 +14,7 @@ import WorkSchedule from "./pages/WorkSchedule";
 import Areas from "./pages/Areas";
 import MonthlyPlan from "./pages/MonthlyPlan";
 import Performance from "./pages/Performance";
+import Sales from "./pages/Sales";
 
 import "./index.css";
 
@@ -318,6 +319,9 @@ function App() {
 
           ) : activePage === "تحليل الأداء" ? (
             <Performance />
+
+          ) : activePage === "البيع" ? (
+            <Sales />
 
           ) : activePage === "تخطيط الزيارات" ? (
 
