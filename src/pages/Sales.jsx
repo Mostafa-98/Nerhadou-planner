@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   Download,
@@ -45,6 +45,9 @@ function Sales() {
 
   const [query, setQuery] = useState("");
   const [sortMode, setSortMode] = useState("total");
+  // His own five products are the page's default view; the full item list stays
+  // one click away for the times he needs it.
+  const [onlyMine, setOnlyMine] = usePersistentState("visit-planner-sales-only-mine", true);
   const [showAreas, setShowAreas] = useState(false);
   const [openLists, setOpenLists] = useState({});
   const [loading, setLoading] = useState(false);
@@ -88,19 +91,30 @@ function Sales() {
     return map;
   }, [prepared, selection, basis]);
 
+  const mineMatchers = useMemo(
+    () => (targets || []).map((target) => target.match).filter(Boolean),
+    [targets]
+  );
+
+  const isMine = useCallback(
+    (name) => mineMatchers.some((words) => matchesKeywords(name, words)),
+    [mineMatchers]
+  );
+
   const visibleBySource = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const map = {};
     Object.entries(rowsBySource).forEach(([id, rows]) => {
+      const scoped = onlyMine ? rows.filter((row) => isMine(row.name)) : rows;
       const filtered = needle
-        ? rows.filter((row) => row.name.toLowerCase().includes(needle))
-        : rows;
+        ? scoped.filter((row) => row.name.toLowerCase().includes(needle))
+        : scoped;
       map[id] = sortMode === "name"
         ? [...filtered].sort((a, b) => a.name.localeCompare(b.name))
         : filtered;
     });
     return map;
-  }, [rowsBySource, query, sortMode]);
+  }, [rowsBySource, query, sortMode, onlyMine, isMine]);
 
   const summary = useMemo(
     () =>
@@ -137,11 +151,11 @@ function Sales() {
 
   const grandTotal = useMemo(
     () =>
-      Object.values(rowsBySource).reduce(
+      Object.values(visibleBySource).reduce(
         (sum, rows) => sum + rows.reduce((inner, row) => inner + row.value, 0),
         0
       ),
-    [rowsBySource]
+    [visibleBySource]
   );
 
   const months = useMemo(() => {
@@ -690,6 +704,31 @@ function Sales() {
                   <option value="total">{ar ? "الأكثر بيعًا" : "Highest first"}</option>
                   <option value="name">{ar ? "أبجدي" : "A to Z"}</option>
                 </select>
+
+                <label className="sales-label" style={{ marginTop: 14 }}>
+                  {ar ? "المنتجات" : "Products"}
+                </label>
+                <div className="sales-chip-row">
+                  <button
+                    type="button"
+                    className={`sales-chip ${onlyMine ? "active" : ""}`}
+                    onClick={() => setOnlyMine(true)}
+                  >
+                    {ar ? "منتجاتى فقط" : "My products only"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`sales-chip ${!onlyMine ? "active" : ""}`}
+                    onClick={() => setOnlyMine(false)}
+                  >
+                    {ar ? "كل المنتجات" : "All products"}
+                  </button>
+                </div>
+                <p className="sales-footnote">
+                  {ar
+                    ? "المطابقة بالكلمات المكتوبة جنب كل منتج في جدول الأهداف فوق — لو الاسم اتغيّر عدّل الكلمات."
+                    : "Items are matched on the words beside each product in the targets table above, so a rename is a one-line edit."}
+                </p>
               </div>
 
               <div>
@@ -836,6 +875,7 @@ function Sales() {
                     </span>
                   </h3>
                   <span className="status">
+                    {rows.length} {ar ? "صنف" : "items"} ·{" "}
                     {ar ? "إجمالي الملف" : "File total"} {fmt(visibleTotal)}
                   </span>
                 </div>
@@ -930,6 +970,38 @@ function Sales() {
               </div>
             );
           })}
+
+          <div className="panel sales-final">
+            <div className="panel-heading">
+              <h3>{ar ? "الإجمالي النهائي" : "Grand total"}</h3>
+              <span className="status">{months.join(" · ")}</span>
+            </div>
+            <p className="sales-footnote">
+              {ar
+                ? "مجموع الملفين مع بعض على المناطق المفعّلة، منتج منتج."
+                : "Both files added together on the applied areas, product by product."}
+            </p>
+            <div className="sales-final-lines">
+              {summary.map((row) => (
+                <div className="sales-final-line" key={row.id}>
+                  <span className="sales-final-name">{row.label}</span>
+                  <strong className="sales-final-qty">{fmt(row.boxes)}</strong>
+                  <span className="sales-final-pct">{pct(row.pct)}</span>
+                </div>
+              ))}
+            </div>
+            <div className="sales-final-line sales-final-total">
+              <span className="sales-final-name">{ar ? "الإجمالي" : "Total"}</span>
+              <strong className="sales-final-qty">
+                {fmt(summary.reduce((sum, row) => sum + row.boxes, 0))}
+              </strong>
+              <span className="sales-final-pct">{pct(totals.count)}</span>
+            </div>
+            <p className="sales-footnote">
+              {ar ? "بالعدد" : "By count"} {pct(totals.count)} ·{" "}
+              {ar ? "موزون" : "Weighted"} {pct(totals.weighted)}
+            </p>
+          </div>
         </>
       ) : null}
 
