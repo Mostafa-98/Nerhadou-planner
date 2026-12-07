@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   Layers,
   MapPinned,
+  Plus,
   Printer,
   Target,
   Upload,
@@ -26,7 +27,7 @@ import "../sales.css";
 
 // Bumped on every deploy of this page: the label on screen is how we tell
 // which build a device is actually running.
-const BUILD_TAG = "2026-12-07.5";
+const BUILD_TAG = "2026-12-07.6";
 
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -47,6 +48,12 @@ function Sales() {
   const [selection, setSelection] = usePersistentState("visit-planner-sales-selection", DEFAULT_AREAS);
   const [basis, setBasis] = usePersistentState("visit-planner-sales-basis", "total");
   const [targets, setTargets] = usePersistentState("visit-planner-sales-targets", DEFAULT_TARGETS);
+  // Manual additions: order lines he types in, and a bulk share per product.
+  const [extras, setExtras] = usePersistentState("visit-planner-sales-extras", []);
+  const [bulk, setBulk] = usePersistentState("visit-planner-sales-bulk", {
+    pct: 1.73,
+    rows: {},
+  });
 
   const [query, setQuery] = useState("");
   const [sortMode, setSortMode] = useState("total");
@@ -156,6 +163,41 @@ function Sales() {
     return map;
   }, [rowsBySource, query, sortMode, onlyMine, isMine]);
 
+  const extrasByProduct = useMemo(() => {
+    const map = {};
+    (extras || []).forEach((line) => {
+      const qty = Number(line.qty) || 0;
+      map[line.productId] = (map[line.productId] || 0) + qty;
+    });
+    return map;
+  }, [extras]);
+
+  const bulkByProduct = useMemo(() => {
+    const map = {};
+    const rate = Number(bulk?.pct);
+    const share = Number.isFinite(rate) ? rate : 1.73;
+    Object.entries(bulk?.rows || {}).forEach(([id, row]) => {
+      if (!row) return;
+      const value =
+        row.mode === "final"
+          ? Number(row.final) || 0
+          : ((Number(row.companyTotal) || 0) * share) / 100;
+      if (value) map[id] = value;
+    });
+    return map;
+  }, [bulk]);
+
+  const extrasByArea = useMemo(() => {
+    const map = new Map();
+    (extras || []).forEach((line) => {
+      const qty = Number(line.qty) || 0;
+      if (!qty) return;
+      const key = String(line.area || "").trim() || (ar ? "بدون منطقة" : "No area");
+      map.set(key, (map.get(key) || 0) + qty);
+    });
+    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+  }, [extras, ar]);
+
   const summary = useMemo(
     () =>
       (targets || []).map((target) => {
@@ -165,6 +207,14 @@ function Sales() {
             .reduce((sum, row) => sum + row.value, 0)
         );
         const boxes = perSource.reduce((sum, value) => sum + value, 0);
+        const extra = extrasByProduct[target.id] || 0;
+        const bulkValue = bulkByProduct[target.id] || 0;
+        // Bulk is the same boxes seen from the company total, not more boxes on
+        // top of the files: whichever number is bigger is the one that counts,
+        // so a bulk figure never adds a second time.
+        const typed = boxes + extra;
+        const total = Math.max(typed, bulkValue);
+        const bulkWins = bulkValue > typed;
         const goal = Number(target.target) || 0;
         return {
           ...target,
@@ -172,16 +222,21 @@ function Sales() {
           price: Number(target.price) || 0,
           perSource,
           boxes,
-          pct: goal > 0 ? (boxes / goal) * 100 : 0,
+          extra,
+          bulkValue,
+          bulkWins,
+          typed,
+          total,
+          pct: goal > 0 ? (total / goal) * 100 : 0,
         };
       }),
-    [targets, prepared, rowsBySource]
+    [targets, prepared, rowsBySource, extrasByProduct, bulkByProduct]
   );
 
   const totals = useMemo(() => {
-    const weightedBoxes = summary.reduce((sum, row) => sum + row.boxes * row.price, 0);
+    const weightedBoxes = summary.reduce((sum, row) => sum + row.total * row.price, 0);
     const weightedTargets = summary.reduce((sum, row) => sum + row.target * row.price, 0);
-    const boxes = summary.reduce((sum, row) => sum + row.boxes, 0);
+    const boxes = summary.reduce((sum, row) => sum + row.total, 0);
     const goals = summary.reduce((sum, row) => sum + row.target, 0);
     return {
       weighted: weightedTargets > 0 ? (weightedBoxes / weightedTargets) * 100 : 0,
@@ -378,6 +433,49 @@ function Sales() {
     setAreas((current) => ({ ...(current || {}), [format]: list }));
   };
 
+  const addExtra = () => {
+    setExtras((current) => [
+      ...(current || []),
+      {
+        id: `extra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        productId: targets?.[0]?.id || "",
+        qty: "",
+        area: "",
+        note: "",
+      },
+    ]);
+  };
+
+  const updateExtra = (id, field, value) => {
+    setExtras((current) =>
+      (current || []).map((line) => (line.id === id ? { ...line, [field]: value } : line))
+    );
+  };
+
+  const removeExtra = (id) => {
+    setExtras((current) => (current || []).filter((line) => line.id !== id));
+  };
+
+  const updateBulkPct = (value) => {
+    setBulk((current) => ({ ...(current || {}), pct: value }));
+  };
+
+  const updateBulkRow = (id, patch) => {
+    setBulk((current) => ({
+      ...(current || { pct: 1.73 }),
+      rows: {
+        ...(current?.rows || {}),
+        [id]: {
+          mode: "share",
+          companyTotal: "",
+          final: "",
+          ...((current?.rows || {})[id] || {}),
+          ...patch,
+        },
+      },
+    }));
+  };
+
   const removeSource = (id) => {
     setSources((current) => (current || []).filter((source) => source.id !== id));
   };
@@ -406,9 +504,16 @@ function Sales() {
     sources: prepared.map((source) => ({
       name: source.fileName,
       format: source.format,
-      areas: selection?.[source.format] || [],
+      areas: chosenAreas[source.format] || [],
       rows: visibleBySource[source.id] || [],
     })),
+    extras: (extras || []).map((line) => ({
+      product: (targets || []).find((row) => row.id === line.productId)?.label || "",
+      qty: Number(line.qty) || 0,
+      area: line.area || "",
+      note: line.note || "",
+    })),
+    bulkPct: Number(bulk?.pct) || 1.73,
   };
 
   const hasData = prepared.length > 0;
@@ -568,7 +673,7 @@ function Sales() {
                 <BarChart3 size={22} />
               </div>
               <div>
-                <span>{ar ? "إجمالي العلب" : "Total boxes"}</span>
+                <span>{ar ? "علب من الملفات" : "Boxes from files"}</span>
                 <strong>{fmt(grandTotal)}</strong>
               </div>
             </div>
@@ -631,7 +736,9 @@ function Sales() {
                         {source.fileName}
                       </th>
                     ))}
-                    <th>{ar ? "الإجمالي" : "Combined"}</th>
+                    <th>{ar ? "الملفات" : "Files"}</th>
+                    <th>{ar ? "إضافي" : "Extras"}</th>
+                    <th>{ar ? "الإجمالي" : "Total"}</th>
                     <th>{ar ? "التارجت" : "Target"}</th>
                     <th>{ar ? "النسبة" : "%"}</th>
                   </tr>
@@ -651,7 +758,19 @@ function Sales() {
                       {row.perSource.map((value, index) => (
                         <td key={prepared[index].id}>{fmt(value)}</td>
                       ))}
-                      <td className="sales-combined-cell">{fmt(row.boxes)}</td>
+                      <td>{fmt(row.boxes)}</td>
+                      <td className={row.extra ? "sales-extra-cell" : "sales-muted-cell"}>
+                        {row.extra ? `+${fmt(row.extra)}` : "—"}
+                      </td>
+                      <td className="sales-combined-cell">
+                        <strong>{fmt(row.total)}</strong>
+                        {row.bulkValue && !row.bulkWins ? (
+                          <small className="sales-cell-note">
+                            {ar ? "البلك" : "bulk"} {fmt(row.bulkValue)}{" "}
+                            {ar ? "أقل" : "lower"}
+                          </small>
+                        ) : null}
+                      </td>
                       <td>
                         <input
                           className="sales-input sales-input-sm"
@@ -685,8 +804,14 @@ function Sales() {
                         {fmt(summary.reduce((sum, row) => sum + row.perSource[index], 0))}
                       </td>
                     ))}
+                    <td>{fmt(summary.reduce((sum, row) => sum + row.boxes, 0))}</td>
+                    <td className="sales-extra-cell">
+                      {summary.reduce((sum, row) => sum + row.extra, 0)
+                        ? `+${fmt(summary.reduce((sum, row) => sum + row.extra, 0))}`
+                        : "—"}
+                    </td>
                     <td className="sales-combined-cell">
-                      {fmt(summary.reduce((sum, row) => sum + row.boxes, 0))}
+                      {fmt(summary.reduce((sum, row) => sum + row.total, 0))}
                     </td>
                     <td>{fmt(summary.reduce((sum, row) => sum + row.target, 0))}</td>
                     <td>{pct(totals.count)}</td>
@@ -1085,6 +1210,223 @@ function Sales() {
             );
           })}
 
+          <div className="panel sales-extras">
+            <div className="panel-heading">
+              <h3>{ar ? "إضافي: أوردرات وبلك" : "Extras: orders and bulk"}</h3>
+              <span className="status">
+                {ar ? "محفوظ على جهازك" : "Saved on this device"}
+              </span>
+            </div>
+            <p className="sales-footnote">
+              {ar
+                ? "الأوردرات اللي بتضيفها هنا بتتحسب لوحدها وتفضل باينة جنب أرقام الملفات، فتقدر تفرّق بينهم في أي وقت. البلك بيتحسب بنسبة الشركة اللي تحت."
+                : "Orders you add here are counted on their own and stay visible next to the file numbers, so you can always tell them apart. Bulk is worked out from the company total with the share below."}
+            </p>
+
+            <div className="sales-extras-head">
+              <label className="sales-label">{ar ? "أوردرات إضافية" : "Extra orders"}</label>
+              <button type="button" className="sales-chip sales-chip-add" onClick={addExtra}>
+                <Plus size={14} />
+                {ar ? "أضف أوردر" : "Add order"}
+              </button>
+            </div>
+
+            {(extras || []).length ? (
+              <div className="sales-extra-list">
+                <div className="sales-extra-row sales-extra-row-head">
+                  <span>{ar ? "المنتج" : "Product"}</span>
+                  <span>{ar ? "العدد" : "Qty"}</span>
+                  <span>{ar ? "المنطقة" : "Area"}</span>
+                  <span>{ar ? "ملاحظة" : "Note"}</span>
+                  <span />
+                </div>
+                {(extras || []).map((line) => (
+                  <div className="sales-extra-row" key={line.id}>
+                    <select
+                      className="sales-input sales-input-sm"
+                      value={line.productId}
+                      onChange={(event) => updateExtra(line.id, "productId", event.target.value)}
+                      aria-label={ar ? "المنتج" : "Product"}
+                    >
+                      {(targets || []).map((target) => (
+                        <option key={target.id} value={target.id}>
+                          {target.label}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="sales-input sales-input-sm"
+                      type="number"
+                      min="0"
+                      inputMode="numeric"
+                      value={line.qty}
+                      placeholder="0"
+                      onChange={(event) => updateExtra(line.id, "qty", event.target.value)}
+                      aria-label={ar ? "العدد" : "Quantity"}
+                    />
+                    <select
+                      className="sales-input sales-input-sm"
+                      value={line.area}
+                      onChange={(event) => updateExtra(line.id, "area", event.target.value)}
+                      aria-label={ar ? "المنطقة" : "Area"}
+                    >
+                      <option value="">{ar ? "بدون منطقة" : "No area"}</option>
+                      {prepared.map((source) => (
+                        <optgroup
+                          key={source.id}
+                          label={
+                            (FORMAT_LABEL[source.format] &&
+                              FORMAT_LABEL[source.format][ar ? "ar" : "en"]) ||
+                            source.fileName
+                          }
+                        >
+                          {source.areaOptions.map((name) => (
+                            <option key={`${source.id}-${name}`} value={name}>
+                              {name}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <input
+                      className="sales-input sales-input-sm"
+                      type="text"
+                      value={line.note}
+                      placeholder={ar ? "اختياري" : "Optional"}
+                      onChange={(event) => updateExtra(line.id, "note", event.target.value)}
+                      aria-label={ar ? "ملاحظة" : "Note"}
+                    />
+                    <button
+                      type="button"
+                      className="sales-file-remove"
+                      onClick={() => removeExtra(line.id)}
+                      aria-label={ar ? "شيل الأوردر" : "Remove order"}
+                    >
+                      <X size={15} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="sales-empty-inline">
+                {ar
+                  ? "مفيش أوردرات إضافية لحد الآن. اضغط \"أضف أوردر\" لو عندك طلب خارج الملفات."
+                  : 'No extra orders yet. Tap "Add order" for anything outside the files.'}
+              </p>
+            )}
+
+            {extrasByArea.length ? (
+              <div className="sales-extra-areas">
+                <span className="sales-label">{ar ? "الإضافي بالمنطقة" : "Extras by area"}</span>
+                <div className="sales-extra-area-chips">
+                  {extrasByArea.map(([name, qty]) => (
+                    <span className="sales-chip sales-chip-static" key={name}>
+                      {name} <b>+{fmt(qty)}</b>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="sales-bulk">
+              <div className="sales-extras-head">
+                <label className="sales-label">{ar ? "البلك" : "Bulk"}</label>
+                <label className="sales-bulk-pct">
+                  <span>{ar ? "نسبة الشركة %" : "Company share %"}</span>
+                  <input
+                    className="sales-input sales-input-sm"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={bulk?.pct ?? 1.73}
+                    onChange={(event) => updateBulkPct(event.target.value)}
+                  />
+                </label>
+              </div>
+              <p className="sales-footnote">
+                {ar
+                  ? "لكل منتج اختار: إما إجمالي الشركة والصفحة تحسب حصتك بالنسبة فوق، أو رقمك النهائي على طول."
+                  : "For each product pick either the company total and let the page work out your share, or type your final number."}
+              </p>
+              <div className="sales-bulk-list">
+                {summary.map((row) => {
+                  const line = (bulk?.rows || {})[row.id] || { mode: "share" };
+                  return (
+                    <div className="sales-bulk-row" key={row.id}>
+                      <div className="sales-bulk-name">
+                        <strong>{row.label}</strong>
+                        <span
+                          className={`sales-mode-tag ${line.mode === "final" ? "direct" : "share"}`}
+                        >
+                          {line.mode === "final"
+                            ? ar
+                              ? "رقم نهائي"
+                              : "Final number"
+                            : ar
+                              ? "حصة من إجمالي الشركة"
+                              : "Share of company total"}
+                        </span>
+                      </div>
+                      <div className="sales-mode-toggle">
+                        <button
+                          type="button"
+                          className={`sales-chip ${line.mode === "final" ? "" : "active"}`}
+                          onClick={() => updateBulkRow(row.id, { mode: "share" })}
+                        >
+                          {ar ? "حصة %" : "Share %"}
+                        </button>
+                        <button
+                          type="button"
+                          className={`sales-chip ${line.mode === "final" ? "active" : ""}`}
+                          onClick={() => updateBulkRow(row.id, { mode: "final" })}
+                        >
+                          {ar ? "رقم نهائي" : "Final"}
+                        </button>
+                      </div>
+                      {line.mode === "final" ? (
+                        <input
+                          className="sales-input sales-input-sm"
+                          type="number"
+                          min="0"
+                          value={line.final ?? ""}
+                          placeholder={ar ? "رقمك" : "Your number"}
+                          onChange={(event) =>
+                            updateBulkRow(row.id, { final: event.target.value })
+                          }
+                        />
+                      ) : (
+                        <input
+                          className="sales-input sales-input-sm"
+                          type="number"
+                          min="0"
+                          value={line.companyTotal ?? ""}
+                          placeholder={ar ? "إجمالي الشركة" : "Company total"}
+                          onChange={(event) =>
+                            updateBulkRow(row.id, { companyTotal: event.target.value })
+                          }
+                        />
+                      )}
+                      <span className="sales-bulk-value">
+                        {row.bulkValue ? (
+                          <>
+                            {ar ? "بيتحسب" : "counts"} <b>{fmt(row.bulkValue)}</b>
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="sales-footnote">
+                {ar
+                  ? "لو رقم البلك أكبر من (الملفات + الإضافي) بيتحسب البلك، ولو أقل بيتحسب اللي في الملفات والإضافي، عشان ماتتحسبش مرتين."
+                  : "If the bulk number is bigger than files plus extras it is used; if smaller, files plus extras win, so nothing is counted twice."}
+              </p>
+            </div>
+          </div>
+
           <div className="panel sales-final">
             <div className="panel-heading">
               <h3>{ar ? "الإجمالي النهائي" : "Grand total"}</h3>
@@ -1098,8 +1440,17 @@ function Sales() {
             <div className="sales-final-lines">
               {summary.map((row) => (
                 <div className="sales-final-line" key={row.id}>
-                  <span className="sales-final-name">{row.label}</span>
-                  <strong className="sales-final-qty">{fmt(row.boxes)}</strong>
+                  <span className="sales-final-name">
+                    {row.label}
+                    {row.extra || row.bulkValue ? (
+                      <small className="sales-final-break">
+                        {ar ? "ملفات" : "files"} {fmt(row.boxes)}
+                        {row.extra ? ` · ${ar ? "إضافي" : "extras"} +${fmt(row.extra)}` : ""}
+                        {row.bulkValue ? ` · ${ar ? "بلك" : "bulk"} ${fmt(row.bulkValue)}` : ""}
+                      </small>
+                    ) : null}
+                  </span>
+                  <strong className="sales-final-qty">{fmt(row.total)}</strong>
                   <span className="sales-final-pct">{pct(row.pct)}</span>
                 </div>
               ))}
@@ -1107,7 +1458,7 @@ function Sales() {
             <div className="sales-final-line sales-final-total">
               <span className="sales-final-name">{ar ? "الإجمالي" : "Total"}</span>
               <strong className="sales-final-qty">
-                {fmt(summary.reduce((sum, row) => sum + row.boxes, 0))}
+                {fmt(summary.reduce((sum, row) => sum + row.total, 0))}
               </strong>
               <span className="sales-final-pct">{pct(totals.count)}</span>
             </div>
