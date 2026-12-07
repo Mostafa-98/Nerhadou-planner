@@ -101,6 +101,11 @@ const FORMATS = {
   },
 };
 
+// Bumped whenever the reader changes in a way that makes an already-saved
+// source untrustworthy (a different item column, a different count). Saved
+// sources from an older version are dropped and the page asks for a re-upload.
+export const PARSE_VERSION = 3;
+
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 const ARABIC_DIGIT_MAP = "٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹";
 
@@ -379,7 +384,7 @@ export function parseSalesFile(buffer, fileName = "") {
   if (rowCount === 0) throw new Error("rows");
 
   return {
-    version: 2,
+    version: PARSE_VERSION,
     id: `${fileName}-${Date.now()}`,
     fileName,
     format,
