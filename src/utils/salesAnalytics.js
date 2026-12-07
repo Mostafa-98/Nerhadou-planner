@@ -52,7 +52,23 @@ const FORMATS = {
   client: {
     fields: {
       date: ["date", "sales date", "invoice date", "التاريخ", "تاريخ"],
-      item: ["item name", "item", "product name", "product", "الصنف", "اسم الصنف"],
+      item: [
+        "item name",
+        "item description",
+        "item desc",
+        "item",
+        "product name",
+        "product description",
+        "product",
+        "material description",
+        "material desc",
+        "الصنف",
+        "اسم الصنف",
+        "المنتج",
+        "description",
+        "desc",
+        "الوصف",
+      ],
       area: ["territory name", "territory", "تيريتوري", "النطاق"],
       quantity: ["quantity", "qty", "الكمية"],
       free: ["free unit", "free units", "free", "free qty", "المجاني"],
@@ -63,7 +79,20 @@ const FORMATS = {
   ledger: {
     fields: {
       date: ["invoice date", "date", "تاريخ الفاتورة", "التاريخ"],
-      item: ["mat desc", "material desc", "material description", "اسم الصنف"],
+      item: [
+        "mat desc",
+        "material desc",
+        "material description",
+        "item description",
+        "item desc",
+        "item name",
+        "mat name",
+        "اسم الصنف",
+        "المنتج",
+        "description",
+        "desc",
+        "الوصف",
+      ],
       area: ["sal dist desc", "sal district desc", "district desc", "اسم المنطقة"],
       quantity: ["qty", "quantity", "الكمية"],
       free: ["b qty", "bonus qty", "الكمية المجانية"],
@@ -111,6 +140,21 @@ function buildColumns(headerRow, fields) {
         columns[field] = found;
         break;
       }
+    }
+    if (columns[field] !== undefined) return;
+
+    // Exports decorate headers ("Item Name (English)", "Qty."); a header that
+    // starts with a long enough alias is the same column.
+    for (const alias of aliases) {
+      const key = normalizeHeader(alias);
+      if (key.length < 5) continue;
+      for (const [header, index] of byNormalized) {
+        if (header.startsWith(key)) {
+          columns[field] = index;
+          break;
+        }
+      }
+      if (columns[field] !== undefined) break;
     }
   });
   return columns;
@@ -221,6 +265,51 @@ export function parseSalesFile(buffer, fileName = "") {
 
   if (headerRowIndex < 0 || !format) throw new Error("headers");
 
+  const headerValues = rowValues(sheet, headerRowIndex, lastColumn);
+
+  // Some exports put a numeric item code in the "Item" column and the product
+  // name in a plain "Description" column. If the item column reads as codes,
+  // move to the widest text column so product matching still has names.
+  const sampleRows = [];
+  for (let row = headerRowIndex + 1; row <= Math.min(range.e.r, headerRowIndex + 120); row += 1) {
+    sampleRows.push(rowValues(sheet, row, lastColumn));
+  }
+  const columnShape = (index) => {
+    let filled = 0;
+    let numeric = 0;
+    let chars = 0;
+    sampleRows.forEach((values) => {
+      const raw = cleanText(values[index]);
+      if (!raw) return;
+      filled += 1;
+      chars += raw.length;
+      if (/^[\d.,\s-]+$/.test(raw)) numeric += 1;
+    });
+    return { filled, numeric, avg: filled ? chars / filled : 0 };
+  };
+
+  const itemShape = columnShape(columns.item);
+  if (itemShape.filled && itemShape.numeric / itemShape.filled >= 0.6) {
+    const used = new Set(
+      Object.entries(columns)
+        .filter(([field]) => field !== "item")
+        .map(([, index]) => index)
+    );
+    let best = -1;
+    let bestAvg = 0;
+    for (let index = 0; index <= lastColumn; index += 1) {
+      if (index === columns.item || used.has(index)) continue;
+      const shape = columnShape(index);
+      if (!shape.filled) continue;
+      if (shape.numeric / shape.filled > 0.3) continue;
+      if (shape.avg > bestAvg) {
+        bestAvg = shape.avg;
+        best = index;
+      }
+    }
+    if (best >= 0 && bestAvg >= 6) columns = { ...columns, item: best };
+  }
+
   const items = [];
   const itemIndex = new Map();
   const areas = [];
@@ -304,6 +393,20 @@ export function parseSalesFile(buffer, fileName = "") {
     items,
     areas,
     cells: [...cells.values()],
+    itemColumn: cleanText(headerValues[columns.item]) || "",
+    // The biggest names in the file, shown on the page when nothing matches,
+    // so a renamed product is a visible mismatch instead of a silent zero.
+    sampleItems: [
+      ...[...cells.values()]
+        .reduce((acc, cell) => {
+          acc.set(cell[0], (acc.get(cell[0]) || 0) + cell[2]);
+          return acc;
+        }, new Map())
+        .entries(),
+    ]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 12)
+      .map(([index, total]) => ({ name: items[index], total })),
   };
 }
 
@@ -329,14 +432,27 @@ export function resolveAreaName(rawArea, format, areas) {
 
 // True when the item name carries any of the comma-separated words, in
 // either language ("ONDALENZ 4MG, اوندالينز 4").
+// Same text with every separator dropped: "4MG", "4 MG", "4-mg." and
+// "4 م.ج" all collapse to one string, which is what makes product matching
+// survive the way each export writes a strength.
+function compactText(value) {
+  return normalizeText(value).replace(/[^\p{L}\p{N}]+/gu, "");
+}
+
 export function matchesKeywords(itemName, match) {
   const keywords = String(match || "")
     .split(",")
     .map((word) => normalizeText(word))
     .filter(Boolean);
   if (!keywords.length) return false;
+
   const name = normalizeText(itemName);
-  return keywords.some((word) => name.includes(word));
+  const compactName = compactText(itemName);
+  return keywords.some((word) => {
+    if (name.includes(word)) return true;
+    const compact = compactText(word);
+    return compact.length > 2 && compactName.includes(compact);
+  });
 }
 
 export function cellValue(cell, basis) {
