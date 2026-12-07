@@ -38,7 +38,10 @@ function summaryRows(payload) {
     const head = [
         ar ? "المنتج" : "Product",
         ...payload.sources.map((source) => source.name),
-        ar ? "الإجمالي" : "Combined",
+        ar ? "الملفات" : "Files",
+        ar ? "إضافي" : "Extras",
+        ar ? "البلك" : "Bulk",
+        ar ? "الإجمالي" : "Total",
         ar ? "التارجت" : "Target",
         ar ? "النسبة" : "%",
     ];
@@ -46,6 +49,9 @@ function summaryRows(payload) {
         row.label,
         ...row.perSource,
         row.boxes,
+        row.extra || 0,
+        Number((row.bulkValue || 0).toFixed(1)),
+        Number((row.total ?? row.boxes).toFixed(1)),
         row.target,
         Number(row.pct.toFixed(1)),
     ]);
@@ -55,6 +61,13 @@ function summaryRows(payload) {
             payload.summary.reduce((sum, row) => sum + row.perSource[index], 0)
         ),
         payload.summary.reduce((sum, row) => sum + row.boxes, 0),
+        payload.summary.reduce((sum, row) => sum + (row.extra || 0), 0),
+        Number(
+            payload.summary
+                .reduce((sum, row) => sum + (row.bulkValue || 0), 0)
+                .toFixed(1)
+        ),
+        payload.summary.reduce((sum, row) => sum + (row.total ?? row.boxes), 0),
         payload.summary.reduce((sum, row) => sum + row.target, 0),
         Number(payload.totals.count.toFixed(1)),
     ];
@@ -79,6 +92,9 @@ export function exportSalesToExcel(payload) {
     summarySheet["!cols"] = [
         { wch: 24 },
         ...payload.sources.map(() => ({ wch: 22 })),
+        { wch: 10 },
+        { wch: 9 },
+        { wch: 9 },
         { wch: 12 },
         { wch: 10 },
         { wch: 10 },
