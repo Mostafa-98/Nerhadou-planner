@@ -880,6 +880,50 @@ function Sales() {
                   </span>
                 </div>
 
+                {rows.length === 0 ? (
+                  <div className="sales-empty-block">
+                    <p>
+                      {onlyMine
+                        ? ar
+                          ? "مفيش صنف من منتجاتك في الملف ده."
+                          : "None of your products appear in this file."
+                        : ar
+                          ? "مفيش صنف مطابق للبحث."
+                          : "No item matches the search."}
+                    </p>
+                    {source.sampleItems?.length ? (
+                      <>
+                        <p className="sales-footnote">
+                          {ar ? "عمود الصنف اللي اتقرا" : "Item column read"}:{" "}
+                          <strong>{source.itemColumn || "—"}</strong>
+                        </p>
+                        <div className="sales-sample-list">
+                          {source.sampleItems.slice(0, 8).map((item) => (
+                            <div className="sales-sample-row" key={item.name}>
+                              <span>{item.name}</span>
+                              <b>{fmt(item.total)}</b>
+                            </div>
+                          ))}
+                        </div>
+                        <p className="sales-footnote">
+                          {ar
+                            ? "دي أكبر الأصناف اللي في الملف. لو الأسماء مختلفة عن كلمات المطابقة، عدّلها في جدول الأهداف فوق."
+                            : "These are the biggest items in the file. If the names differ from the match words, edit them in the targets table above."}
+                        </p>
+                        {onlyMine ? (
+                          <button
+                            type="button"
+                            className="sales-chip"
+                            onClick={() => setOnlyMine(false)}
+                          >
+                            {ar ? "اعرض كل المنتجات" : "Show all products"}
+                          </button>
+                        ) : null}
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 {columns.length === 0 ? (
                   <p>
                     {ar
