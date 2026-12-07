@@ -135,6 +135,7 @@ function Topbar({
     "تخطيط الزيارات": t("planning"),
     "البلان الشهري": t("monthly"),
     "تحليل الأداء": t("performance"),
+    "البيع": t("sales"),
     "الإعدادات": t("settings"),
   };
 
