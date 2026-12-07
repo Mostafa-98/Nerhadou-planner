@@ -14,6 +14,7 @@ import { useI18n } from "../i18n";
 import { usePersistentState } from "../utils/usePersistentState";
 import {
   DEFAULT_AREAS,
+  PARSE_VERSION,
   DEFAULT_TARGETS,
   buildRows,
   cellValue,
@@ -69,9 +70,21 @@ function Sales() {
 
   // Each source keeps its own area names: English territory codes for the
   // client report, districts for the ledger (villages folded in).
+  // Sources are stored parsed, not as the original file, so one saved by an
+  // older reader cannot be repaired in place: it is ignored and the page asks
+  // for a re-upload.
+  const staleSources = useMemo(
+    () => (sources || []).filter((source) => source.version !== PARSE_VERSION),
+    [sources]
+  );
+  const liveSources = useMemo(
+    () => (sources || []).filter((source) => source.version === PARSE_VERSION),
+    [sources]
+  );
+
   const prepared = useMemo(
     () =>
-      (sources || []).map((source) => {
+      liveSources.map((source) => {
         const areaNameOf = (index) =>
           resolveAreaName(source.areas[index], source.format, areas);
         const names = new Set();
@@ -79,7 +92,7 @@ function Sales() {
         const options = [...names].sort((a, b) => a.localeCompare(b));
         return { ...source, areaNameOf, areaOptions: options };
       }),
-    [sources, areas]
+    [liveSources, areas]
   );
 
   const rowsBySource = useMemo(() => {
@@ -181,6 +194,11 @@ function Sales() {
         ? "الملفات لازم تكون Excel (xlsx / xls) أو CSV."
         : "The files must be Excel (xlsx / xls) or CSV.";
     }
+    if (status.code === "stale") {
+      return ar
+        ? "الملفات المحفوظة اتقرت بنسخة قديمة من البرنامج، فاتشالت. ارفعها تاني مرة واحدة وهتتقرا بالطريقة الجديدة."
+        : "Saved files were read by an older version of the page, so they were cleared. Upload them once more and they will be read the new way.";
+    }
     if (status.code === "worker") {
       return ar
         ? "تعذر تشغيل قارئ الملف. حدّث الصفحة وحاول تاني."
@@ -261,13 +279,17 @@ function Sales() {
 
     setLoading(false);
 
-    // A re-uploaded file replaces its earlier copy instead of doubling it.
-    setSources((current) => {
-      const kept = (current || []).filter(
-        (source) => !loaded.some((next) => next.fileName === source.fileName)
-      );
-      return [...kept, ...loaded];
-    });
+    // A re-uploaded file replaces its earlier copy instead of doubling it, and
+    // anything saved by an older reader is dropped.
+    const nextSources = [
+      ...(sources || []).filter(
+        (source) =>
+          source.version === PARSE_VERSION &&
+          !loaded.some((next) => next.fileName === source.fileName)
+      ),
+      ...loaded,
+    ];
+    setSources(nextSources);
 
     // His saved areas apply straight away, so nothing has to be picked by hand.
     setSelection((current) => {
@@ -288,7 +310,7 @@ function Sales() {
       code: "ok",
       files: loaded.length,
       rows: rows.toLocaleString("en-US"),
-      sources: (sources || []).length + loaded.length,
+      sources: nextSources.length,
     });
   };
 
@@ -396,6 +418,16 @@ function Sales() {
           </div>
         ) : null}
       </div>
+
+      {staleSources.length ? (
+        <div className="notice-message">
+          <span>
+            {ar
+              ? "الملفات المحفوظة على الجهاز اتقرت بنسخة قديمة من البرنامج، فاتشالت من الحساب. ارفعها تاني مرة واحدة وهتتقرا بالطريقة الجديدة."
+              : "Files saved on this device were read by an older version of the page, so they are left out. Upload them once more and they will be read the new way."}
+          </span>
+        </div>
+      ) : null}
 
       {status ? (
         <div className={`notice-message ${status.code === "error" || status.code === "badType" ? "error" : ""}`}>
