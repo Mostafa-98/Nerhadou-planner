@@ -1,9 +1,19 @@
 name: Deploy to GitHub Pages branch
+
 on:
   push:
     branches: [Master]
+
 permissions:
   contents: write
+
+# Pushes often land seconds apart (a page plus its styles and a helper file),
+# and without this an older run can finish after a newer one and publish stale
+# files over the live site. Only the newest push is allowed to deploy.
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -20,3 +30,29 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
           publish_branch: gh-pages
+
+      # A deploy that quietly stops half way leaves the live site on an older
+      # build while the run still shows green. This checks that the bundle the
+      # build just produced is the one the live site actually serves, and turns
+      # a stale Pages deploy into a red run.
+      - name: Verify the live site serves this build
+        run: |
+          set -euo pipefail
+          SITE="https://mostafa-98.github.io/Nerhadou-planner"
+          BUNDLE=$(grep -o 'assets/index-[A-Za-z0-9_-]*\.js' dist/index.html | head -1)
+          if [ -z "$BUNDLE" ]; then
+            echo "::error::dist/index.html does not reference a bundle"
+            exit 1
+          fi
+          echo "expecting $BUNDLE"
+          for attempt in $(seq 1 40); do
+            LIVE=$(curl -sS "$SITE/?cb=$RANDOM$attempt" | grep -o 'assets/index-[A-Za-z0-9_-]*\.js' | head -1 || true)
+            echo "attempt $attempt: live=${LIVE:-none}"
+            if [ "$LIVE" = "$BUNDLE" ]; then
+              echo "live site is serving $BUNDLE"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::live site never served $BUNDLE (still on ${LIVE:-nothing})"
+          exit 1
