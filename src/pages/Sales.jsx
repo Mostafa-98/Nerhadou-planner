@@ -27,7 +27,7 @@ import "../sales.css";
 
 // Bumped on every deploy of this page: the label on screen is how we tell
 // which build a device is actually running.
-const BUILD_TAG = "2026-12-07.6";
+const BUILD_TAG = "2026-12-07.7";
 
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -209,12 +209,11 @@ function Sales() {
         const boxes = perSource.reduce((sum, value) => sum + value, 0);
         const extra = extrasByProduct[target.id] || 0;
         const bulkValue = bulkByProduct[target.id] || 0;
-        // Bulk is the same boxes seen from the company total, not more boxes on
-        // top of the files: whichever number is bigger is the one that counts,
-        // so a bulk figure never adds a second time.
+        // Bulk is his share of the company's bulk shipments, a separate pool
+        // from what the two files report for his areas, so it adds to them the
+        // same way the extra orders do.
         const typed = boxes + extra;
-        const total = Math.max(typed, bulkValue);
-        const bulkWins = bulkValue > typed;
+        const total = typed + bulkValue;
         const goal = Number(target.target) || 0;
         return {
           ...target,
@@ -224,7 +223,6 @@ function Sales() {
           boxes,
           extra,
           bulkValue,
-          bulkWins,
           typed,
           total,
           pct: goal > 0 ? (total / goal) * 100 : 0,
@@ -764,12 +762,6 @@ function Sales() {
                       </td>
                       <td className="sales-combined-cell">
                         <strong>{fmt(row.total)}</strong>
-                        {row.bulkValue && !row.bulkWins ? (
-                          <small className="sales-cell-note">
-                            {ar ? "البلك" : "bulk"} {fmt(row.bulkValue)}{" "}
-                            {ar ? "أقل" : "lower"}
-                          </small>
-                        ) : null}
                       </td>
                       <td>
                         <input
@@ -1421,8 +1413,8 @@ function Sales() {
               </div>
               <p className="sales-footnote">
                 {ar
-                  ? "لو رقم البلك أكبر من (الملفات + الإضافي) بيتحسب البلك، ولو أقل بيتحسب اللي في الملفات والإضافي، عشان ماتتحسبش مرتين."
-                  : "If the bulk number is bigger than files plus extras it is used; if smaller, files plus extras win, so nothing is counted twice."}
+                  ? "البلك بيتجمع مع الملفات والإضافي، مش بدالهم: إجمالي كل منتج = الملفات + الإضافي + حصة البلك."
+                  : "Bulk is added to the files and extras, not swapped for them: each product total = files + extras + bulk share."}
               </p>
             </div>
           </div>
