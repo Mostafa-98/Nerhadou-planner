@@ -553,4 +553,4 @@ export function summarizeDistributorSheets(
     bulkTotal,
     pct: goals > 0 ? (total / goals) * 100 : 0,
   };
-        }
+}
