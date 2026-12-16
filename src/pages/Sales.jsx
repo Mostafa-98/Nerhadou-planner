@@ -23,11 +23,12 @@ import {
   resolveAreaName,
 } from "../utils/salesAnalytics";
 import { exportSalesToExcel, printSalesToPdf } from "../utils/salesExporter";
+import DistributorSalesPanel from "../components/DistributorSalesPanel";
 import "../sales.css";
 
 // Bumped on every deploy of this page: the label on screen is how we tell
 // which build a device is actually running.
-const BUILD_TAG = "2026-12-07.7";
+const BUILD_TAG = "2026-12-17.1";
 
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -64,6 +65,9 @@ function Sales() {
   const [openLists, setOpenLists] = useState({});
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState(null);
+  // The distributor sheets are their own source, so the extras and bulk panel
+  // has to appear for them too: his external order is entered there.
+  const [distributorHasSheets, setDistributorHasSheets] = useState(false);
   const fileRef = useRef(null);
 
   // A seven-territory matrix does not fit a phone, so narrow screens get the
@@ -526,8 +530,8 @@ function Sales() {
           </p>
           <p>
             {ar
-              ? "ارفع شيتات البيع (Sales By Client ودفتر الفواتير) والبرنامج يجمعهم ويحسب البيع على مناطقك."
-              : "Upload your sales sheets (Sales By Client and the invoice ledger); the app totals them over your own areas."}
+              ? "ارفع شيت الموزع فوق في «تجميعة شيتات الموزعين» وتطلعلك تجميعة منتجاتك على طول، أو ارفع شيتات البيع (Sales By Client ودفتر الفواتير) والبرنامج يحسب البيع على مناطقك."
+              : "Upload the distributor sheet above in the distributor summary and your five-product total comes out at once, or upload the sales sheets (Sales By Client and the invoice ledger) to total them over your own areas."}
           </p>
         </div>
         {hasData ? (
@@ -551,6 +555,14 @@ function Sales() {
           </div>
         ) : null}
       </div>
+
+      <DistributorSalesPanel
+        ar={ar}
+        targets={targets}
+        extrasByProduct={extrasByProduct}
+        bulkByProduct={bulkByProduct}
+        onSheetsChange={setDistributorHasSheets}
+      />
 
       {staleSources.length ? (
         <div className="notice-message">
@@ -1202,6 +1214,12 @@ function Sales() {
             );
           })}
 
+
+        </>
+      ) : null}
+
+      {hasData || distributorHasSheets ? (
+        <>
           <div className="panel sales-extras">
             <div className="panel-heading">
               <h3>{ar ? "إضافي: أوردرات وبلك" : "Extras: orders and bulk"}</h3>
@@ -1320,146 +1338,148 @@ function Sales() {
               </div>
             ) : null}
 
-            <div className="sales-bulk">
-              <div className="sales-extras-head">
-                <label className="sales-label">{ar ? "البلك" : "Bulk"}</label>
-                <label className="sales-bulk-pct">
-                  <span>{ar ? "نسبة الشركة %" : "Company share %"}</span>
-                  <input
-                    className="sales-input sales-input-sm"
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={bulk?.pct ?? 1.73}
-                    onChange={(event) => updateBulkPct(event.target.value)}
-                  />
-                </label>
-              </div>
-              <p className="sales-footnote">
-                {ar
-                  ? "لكل منتج اختار: إما إجمالي الشركة والصفحة تحسب حصتك بالنسبة فوق، أو رقمك النهائي على طول."
-                  : "For each product pick either the company total and let the page work out your share, or type your final number."}
-              </p>
-              <div className="sales-bulk-list">
-                {summary.map((row) => {
-                  const line = (bulk?.rows || {})[row.id] || { mode: "share" };
-                  return (
-                    <div className="sales-bulk-row" key={row.id}>
-                      <div className="sales-bulk-name">
-                        <strong>{row.label}</strong>
-                        <span
-                          className={`sales-mode-tag ${line.mode === "final" ? "direct" : "share"}`}
-                        >
-                          {line.mode === "final"
-                            ? ar
-                              ? "رقم نهائي"
-                              : "Final number"
-                            : ar
-                              ? "حصة من إجمالي الشركة"
-                              : "Share of company total"}
+              <div className="sales-bulk">
+                <div className="sales-extras-head">
+                  <label className="sales-label">{ar ? "البلك" : "Bulk"}</label>
+                  <label className="sales-bulk-pct">
+                    <span>{ar ? "نسبة الشركة %" : "Company share %"}</span>
+                    <input
+                      className="sales-input sales-input-sm"
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={bulk?.pct ?? 1.73}
+                      onChange={(event) => updateBulkPct(event.target.value)}
+                    />
+                  </label>
+                </div>
+                <p className="sales-footnote">
+                  {ar
+                    ? "لكل منتج اختار: إما إجمالي الشركة والصفحة تحسب حصتك بالنسبة فوق، أو رقمك النهائي على طول."
+                    : "For each product pick either the company total and let the page work out your share, or type your final number."}
+                </p>
+                <div className="sales-bulk-list">
+                  {summary.map((row) => {
+                    const line = (bulk?.rows || {})[row.id] || { mode: "share" };
+                    return (
+                      <div className="sales-bulk-row" key={row.id}>
+                        <div className="sales-bulk-name">
+                          <strong>{row.label}</strong>
+                          <span
+                            className={`sales-mode-tag ${line.mode === "final" ? "direct" : "share"}`}
+                          >
+                            {line.mode === "final"
+                              ? ar
+                                ? "رقم نهائي"
+                                : "Final number"
+                              : ar
+                                ? "حصة من إجمالي الشركة"
+                                : "Share of company total"}
+                          </span>
+                        </div>
+                        <div className="sales-mode-toggle">
+                          <button
+                            type="button"
+                            className={`sales-chip ${line.mode === "final" ? "" : "active"}`}
+                            onClick={() => updateBulkRow(row.id, { mode: "share" })}
+                          >
+                            {ar ? "حصة %" : "Share %"}
+                          </button>
+                          <button
+                            type="button"
+                            className={`sales-chip ${line.mode === "final" ? "active" : ""}`}
+                            onClick={() => updateBulkRow(row.id, { mode: "final" })}
+                          >
+                            {ar ? "رقم نهائي" : "Final"}
+                          </button>
+                        </div>
+                        {line.mode === "final" ? (
+                          <input
+                            className="sales-input sales-input-sm"
+                            type="number"
+                            min="0"
+                            value={line.final ?? ""}
+                            placeholder={ar ? "رقمك" : "Your number"}
+                            onChange={(event) =>
+                              updateBulkRow(row.id, { final: event.target.value })
+                            }
+                          />
+                        ) : (
+                          <input
+                            className="sales-input sales-input-sm"
+                            type="number"
+                            min="0"
+                            value={line.companyTotal ?? ""}
+                            placeholder={ar ? "إجمالي الشركة" : "Company total"}
+                            onChange={(event) =>
+                              updateBulkRow(row.id, { companyTotal: event.target.value })
+                            }
+                          />
+                        )}
+                        <span className="sales-bulk-value">
+                          {row.bulkValue ? (
+                            <>
+                              {ar ? "بيتحسب" : "counts"} <b>{fmt(row.bulkValue)}</b>
+                            </>
+                          ) : (
+                            "—"
+                          )}
                         </span>
                       </div>
-                      <div className="sales-mode-toggle">
-                        <button
-                          type="button"
-                          className={`sales-chip ${line.mode === "final" ? "" : "active"}`}
-                          onClick={() => updateBulkRow(row.id, { mode: "share" })}
-                        >
-                          {ar ? "حصة %" : "Share %"}
-                        </button>
-                        <button
-                          type="button"
-                          className={`sales-chip ${line.mode === "final" ? "active" : ""}`}
-                          onClick={() => updateBulkRow(row.id, { mode: "final" })}
-                        >
-                          {ar ? "رقم نهائي" : "Final"}
-                        </button>
-                      </div>
-                      {line.mode === "final" ? (
-                        <input
-                          className="sales-input sales-input-sm"
-                          type="number"
-                          min="0"
-                          value={line.final ?? ""}
-                          placeholder={ar ? "رقمك" : "Your number"}
-                          onChange={(event) =>
-                            updateBulkRow(row.id, { final: event.target.value })
-                          }
-                        />
-                      ) : (
-                        <input
-                          className="sales-input sales-input-sm"
-                          type="number"
-                          min="0"
-                          value={line.companyTotal ?? ""}
-                          placeholder={ar ? "إجمالي الشركة" : "Company total"}
-                          onChange={(event) =>
-                            updateBulkRow(row.id, { companyTotal: event.target.value })
-                          }
-                        />
-                      )}
-                      <span className="sales-bulk-value">
-                        {row.bulkValue ? (
-                          <>
-                            {ar ? "بيتحسب" : "counts"} <b>{fmt(row.bulkValue)}</b>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+                <p className="sales-footnote">
+                  {ar
+                    ? "البلك بيتجمع مع الملفات والإضافي، مش بدالهم: إجمالي كل منتج = الملفات + الإضافي + حصة البلك."
+                    : "Bulk is added to the files and extras, not swapped for them: each product total = files + extras + bulk share."}
+                </p>
+              </div>
+            </div>
+        </>
+      ) : null}
+
+      {hasData ? (
+        <div className="panel sales-final">
+          <div className="panel-heading">
+            <h3>{ar ? "الإجمالي النهائي" : "Grand total"}</h3>
+            <span className="status">{months.join(" · ")}</span>
+          </div>
+          <p className="sales-footnote">
+            {ar
+              ? "مجموع الملفين مع بعض على المناطق المفعّلة، منتج منتج."
+              : "Both files added together on the applied areas, product by product."}
+          </p>
+          <div className="sales-final-lines">
+            {summary.map((row) => (
+              <div className="sales-final-line" key={row.id}>
+                <span className="sales-final-name">
+                  {row.label}
+                  {row.extra || row.bulkValue ? (
+                    <small className="sales-final-break">
+                      {ar ? "ملفات" : "files"} {fmt(row.boxes)}
+                      {row.extra ? ` · ${ar ? "إضافي" : "extras"} +${fmt(row.extra)}` : ""}
+                      {row.bulkValue ? ` · ${ar ? "بلك" : "bulk"} ${fmt(row.bulkValue)}` : ""}
+                    </small>
+                  ) : null}
+                    </span>
+                    <strong className="sales-final-qty">{fmt(row.total)}</strong>
+                    <span className="sales-final-pct">{pct(row.pct)}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="sales-final-line sales-final-total">
+                <span className="sales-final-name">{ar ? "الإجمالي" : "Total"}</span>
+                <strong className="sales-final-qty">
+                  {fmt(summary.reduce((sum, row) => sum + row.total, 0))}
+                </strong>
+                <span className="sales-final-pct">{pct(totals.count)}</span>
               </div>
               <p className="sales-footnote">
-                {ar
-                  ? "البلك بيتجمع مع الملفات والإضافي، مش بدالهم: إجمالي كل منتج = الملفات + الإضافي + حصة البلك."
-                  : "Bulk is added to the files and extras, not swapped for them: each product total = files + extras + bulk share."}
+                {ar ? "بالعدد" : "By count"} {pct(totals.count)} ·{" "}
+                {ar ? "موزون" : "Weighted"} {pct(totals.weighted)}
               </p>
             </div>
-          </div>
-
-          <div className="panel sales-final">
-            <div className="panel-heading">
-              <h3>{ar ? "الإجمالي النهائي" : "Grand total"}</h3>
-              <span className="status">{months.join(" · ")}</span>
-            </div>
-            <p className="sales-footnote">
-              {ar
-                ? "مجموع الملفين مع بعض على المناطق المفعّلة، منتج منتج."
-                : "Both files added together on the applied areas, product by product."}
-            </p>
-            <div className="sales-final-lines">
-              {summary.map((row) => (
-                <div className="sales-final-line" key={row.id}>
-                  <span className="sales-final-name">
-                    {row.label}
-                    {row.extra || row.bulkValue ? (
-                      <small className="sales-final-break">
-                        {ar ? "ملفات" : "files"} {fmt(row.boxes)}
-                        {row.extra ? ` · ${ar ? "إضافي" : "extras"} +${fmt(row.extra)}` : ""}
-                        {row.bulkValue ? ` · ${ar ? "بلك" : "bulk"} ${fmt(row.bulkValue)}` : ""}
-                      </small>
-                    ) : null}
-                  </span>
-                  <strong className="sales-final-qty">{fmt(row.total)}</strong>
-                  <span className="sales-final-pct">{pct(row.pct)}</span>
-                </div>
-              ))}
-            </div>
-            <div className="sales-final-line sales-final-total">
-              <span className="sales-final-name">{ar ? "الإجمالي" : "Total"}</span>
-              <strong className="sales-final-qty">
-                {fmt(summary.reduce((sum, row) => sum + row.total, 0))}
-              </strong>
-              <span className="sales-final-pct">{pct(totals.count)}</span>
-            </div>
-            <p className="sales-footnote">
-              {ar ? "بالعدد" : "By count"} {pct(totals.count)} ·{" "}
-              {ar ? "موزون" : "Weighted"} {pct(totals.weighted)}
-            </p>
-          </div>
-        </>
       ) : null}
 
       <p className="sales-disclaimer">
