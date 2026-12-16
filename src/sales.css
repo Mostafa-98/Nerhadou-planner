@@ -502,3 +502,60 @@
     justify-self: end;
   }
 }
+
+/* Distributor sheets summary: the five lines he used to build by hand. */
+.sales-distributor .sales-final-lines {
+  margin-top: 14px;
+}
+
+.sales-distributor .sales-final-total {
+  margin-top: 6px;
+}
+
+.sales-distributor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.sales-distributor-tools .sales-input {
+  max-width: 320px;
+}
+
+.sales-unmatched {
+  margin-top: 14px;
+}
+
+.sales-unmatched summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+.sales-unmatched summary:hover {
+  color: var(--text);
+}
+
+@media (max-width: 700px) {
+  .sales-distributor-tools {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sales-distributor-tools .sales-input {
+    max-width: none;
+  }
+}
+
+/* The breakdown inside the blue total bar needs its own colour: the muted text
+   colour disappears on the primary background. */
+.sales-final-total .sales-final-break {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+[data-theme='dark'] .sales-final-total .sales-final-break {
+  color: rgba(14, 25, 40, 0.78);
+}
