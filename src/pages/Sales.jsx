@@ -49,6 +49,26 @@ function Sales() {
   const [selection, setSelection] = usePersistentState("visit-planner-sales-selection", DEFAULT_AREAS);
   const [basis, setBasis] = usePersistentState("visit-planner-sales-basis", "total");
   const [targets, setTargets] = usePersistentState("visit-planner-sales-targets", DEFAULT_TARGETS);
+  // A target row saved before the match words existed (or one he never
+  // filled) matches nothing and would show a zero for every product. Fill the
+  // gaps from the built-in row of the same product; edits still go to his own
+  // saved list.
+  const effectiveTargets = useMemo(
+    () =>
+      (targets || []).map((row) => {
+        const base = DEFAULT_TARGETS.find((item) => item.id === row.id);
+        if (!base) return row;
+        return {
+          ...base,
+          ...row,
+          label: row.label || base.label,
+          match: row.match || base.match,
+          target: row.target === "" || row.target === undefined ? base.target : row.target,
+          price: Number(row.price) || base.price,
+        };
+      }),
+    [targets]
+  );
   // Manual additions: order lines he types in, and a bulk share per product.
   const [extras, setExtras] = usePersistentState("visit-planner-sales-extras", []);
   const [bulk, setBulk] = usePersistentState("visit-planner-sales-bulk", {
@@ -143,8 +163,8 @@ function Sales() {
   }, [prepared, chosenAreas, basis]);
 
   const mineMatchers = useMemo(
-    () => (targets || []).map((target) => target.match).filter(Boolean),
-    [targets]
+    () => (effectiveTargets || []).map((target) => target.match).filter(Boolean),
+    [effectiveTargets]
   );
 
   const isMine = useCallback(
@@ -204,7 +224,7 @@ function Sales() {
 
   const summary = useMemo(
     () =>
-      (targets || []).map((target) => {
+      (effectiveTargets || []).map((target) => {
         const perSource = prepared.map((source) =>
           (rowsBySource[source.id] || [])
             .filter((row) => matchesKeywords(row.name, target.match))
@@ -232,7 +252,7 @@ function Sales() {
           pct: goal > 0 ? (total / goal) * 100 : 0,
         };
       }),
-    [targets, prepared, rowsBySource, extrasByProduct, bulkByProduct]
+    [effectiveTargets, prepared, rowsBySource, extrasByProduct, bulkByProduct]
   );
 
   const totals = useMemo(() => {
@@ -440,7 +460,7 @@ function Sales() {
       ...(current || []),
       {
         id: `extra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        productId: targets?.[0]?.id || "",
+        productId: effectiveTargets?.[0]?.id || "",
         qty: "",
         area: "",
         note: "",
@@ -510,7 +530,7 @@ function Sales() {
       rows: visibleBySource[source.id] || [],
     })),
     extras: (extras || []).map((line) => ({
-      product: (targets || []).find((row) => row.id === line.productId)?.label || "",
+      product: (effectiveTargets || []).find((row) => row.id === line.productId)?.label || "",
       qty: Number(line.qty) || 0,
       area: line.area || "",
       note: line.note || "",
@@ -558,7 +578,7 @@ function Sales() {
 
       <DistributorSalesPanel
         ar={ar}
-        targets={targets}
+        targets={effectiveTargets}
         extrasByProduct={extrasByProduct}
         bulkByProduct={bulkByProduct}
         onSheetsChange={setDistributorHasSheets}
@@ -848,7 +868,7 @@ function Sales() {
                   placeholder={ar ? "اكتب اسم الصنف…" : "Type an item name…"}
                 />
                 <div className="sales-chip-row" style={{ marginTop: 8 }}>
-                  {targets.map((chip) => {
+                  {effectiveTargets.map((chip) => {
                     const first = String(chip.match || "").split(",")[0].trim();
                     const active = query.trim().toLowerCase() === first.toLowerCase();
                     return (
@@ -1258,7 +1278,7 @@ function Sales() {
                       onChange={(event) => updateExtra(line.id, "productId", event.target.value)}
                       aria-label={ar ? "المنتج" : "Product"}
                     >
-                      {(targets || []).map((target) => (
+                      {(effectiveTargets || []).map((target) => (
                         <option key={target.id} value={target.id}>
                           {target.label}
                         </option>
