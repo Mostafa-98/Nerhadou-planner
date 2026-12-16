@@ -340,18 +340,6 @@ function DistributorSalesPanel({ ar, targets, extrasByProduct, bulkByProduct, on
               </div>
             ))}
           </div>
-          <div className="sales-final-line sales-final-total">
-            <span className="sales-final-name">
-              {ar ? "الإجمالي" : "Total"}
-              <small className="sales-final-break">
-                {ar ? "شيتات" : "sheets"} {fmt(summary.filesTotal)}
-                {summary.extraTotal ? ` · ${ar ? "إضافي" : "extras"} +${fmt(summary.extraTotal)}` : ""}
-                {summary.bulkTotal ? ` · ${ar ? "بلك" : "bulk"} ${fmt(summary.bulkTotal)}` : ""}
-              </small>
-            </span>
-            <strong className="sales-final-qty">{fmt(summary.total)}</strong>
-            <span className="sales-final-pct">{summary.pct ? pct(summary.pct) : ""}</span>
-          </div>
         </>
       ) : null}
 
