@@ -17,7 +17,14 @@ const pct = (value) => `${(Number(value) || 0).toFixed(1)}%`;
 // The five-product summary he builds by hand every time a distributor sheet
 // lands: his own rows only, the newest sheet per distributor, plus the orders
 // he adds and his share of the bulk. Same numbers, without the by-hand step.
-function DistributorSalesPanel({ ar, targets, extrasByProduct, bulkByProduct, onSheetsChange }) {
+function DistributorSalesPanel({
+  ar,
+  targets,
+  extrasByProduct,
+  bulkByProduct,
+  onSheetsChange,
+  onSnapshot,
+}) {
   const [sheets, setSheets] = usePersistentState("visit-planner-sales-distributor-sheets", []);
   const [supervisorName, setSupervisorName] = usePersistentState(
     "visit-planner-sales-distributor-supervisor",
@@ -43,6 +50,12 @@ function DistributorSalesPanel({ ar, targets, extrasByProduct, bulkByProduct, on
     () => summarizeDistributorSheets(live, targets, extrasByProduct, bulkByProduct),
     [live, targets, extrasByProduct, bulkByProduct]
   );
+
+  // The page closes a month with the card's own numbers, so the card hands
+  // them up instead of the page recomputing them another way.
+  useEffect(() => {
+    if (typeof onSnapshot === "function") onSnapshot({ sheets: live, summary });
+  }, [live, summary, onSnapshot]);
 
   const readOne = (file, index, total) =>
     new Promise((resolve, reject) => {
