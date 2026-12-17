@@ -24,11 +24,19 @@ import {
 } from "../utils/salesAnalytics";
 import { exportSalesToExcel, printSalesToPdf } from "../utils/salesExporter";
 import DistributorSalesPanel from "../components/DistributorSalesPanel";
+import { SalesMonthsBar, SalesMonthView } from "../components/SalesMonths";
+import {
+  EMPTY_ARCHIVE,
+  archiveOf,
+  buildMonthRecord,
+  monthLabel,
+  suggestedMonthKey,
+} from "../utils/salesArchive";
 import "../sales.css";
 
 // Bumped on every deploy of this page: the label on screen is how we tell
 // which build a device is actually running.
-const BUILD_TAG = "2026-12-17.1";
+const BUILD_TAG = "2026-12-17.2";
 
 const fmt = (value) =>
   Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 1 });
@@ -88,6 +96,11 @@ function Sales() {
   // The distributor sheets are their own source, so the extras and bulk panel
   // has to appear for them too: his external order is entered there.
   const [distributorHasSheets, setDistributorHasSheets] = useState(false);
+  // A month he closed, kept on his data, and the month he is reading now
+  // ("" = the working copy on this page).
+  const [archive, setArchive] = usePersistentState("visit-planner-sales-archive", EMPTY_ARCHIVE);
+  const [openMonth, setOpenMonth] = useState("");
+  const [distributorSnapshot, setDistributorSnapshot] = useState({ sheets: [], summary: null });
   const fileRef = useRef(null);
 
   // A seven-territory matrix does not fit a phone, so narrow screens get the
@@ -540,6 +553,81 @@ function Sales() {
 
   const hasData = prepared.length > 0;
 
+  const archiveData = archiveOf(archive);
+  const openRecord = openMonth ? archiveData.months[openMonth] : null;
+
+  // The five lines the page is showing right now: the distributor card when
+  // sheets are loaded, the older files otherwise. A closed month stores these
+  // as they stand, so opening it later shows the same numbers.
+  const currentProducts = useMemo(() => {
+    const cardSummary = distributorSnapshot.summary;
+    if (distributorSnapshot.sheets?.length && cardSummary) {
+      return cardSummary.rows.map((row) => ({
+        id: row.id,
+        label: row.label,
+        files: row.files,
+        extra: row.extra,
+        bulk: row.bulkValue,
+        total: row.total,
+      }));
+    }
+    return summary.map((row) => ({
+      id: row.id,
+      label: String(row.label || "").replace(/\s*\d.*$/, "").trim() || row.label,
+      files: row.boxes,
+      extra: row.extra,
+      bulk: row.bulkValue,
+      total: row.total,
+    }));
+  }, [distributorSnapshot, summary]);
+
+  const canCloseMonth =
+    (distributorSnapshot.sheets?.length || 0) > 0 || hasData;
+
+  const saveMonth = (month, note) => {
+    const record = buildMonthRecord({
+      month,
+      products: currentProducts,
+      distributors: (distributorSnapshot.sheets || []).map((sheet) => ({
+        name: sheet.distributor,
+        fileName: sheet.fileName,
+        snapshotLabel: sheet.snapshotLabel,
+        rows: sheet.rowCount,
+        total: sheet.total,
+        products: sheet.products,
+      })),
+      extras,
+      bulk,
+      source: distributorSnapshot.sheets?.length ? "distributor" : "files",
+      note,
+      ar,
+    });
+    setArchive((current) => {
+      const base = archiveOf(current);
+      return { ...base, months: { ...base.months, [month]: record } };
+    });
+  };
+
+  const deleteMonth = (month) => {
+    const label = monthLabel(month, ar);
+    if (
+      !window.confirm(
+        ar
+          ? `تحذف ${label} من الشهور المحفوظة؟ الأرقام اللي على الصفحة مش هتتأثر.`
+          : `Delete ${label} from the saved months? The numbers on the page are not affected.`
+      )
+    ) {
+      return;
+    }
+    setArchive((current) => {
+      const base = archiveOf(current);
+      const months = { ...base.months };
+      delete months[month];
+      return { ...base, months };
+    });
+    setOpenMonth("");
+  };
+
   return (
     <div className="functional-page">
       <div className="welcome-section">
@@ -576,12 +664,32 @@ function Sales() {
         ) : null}
       </div>
 
+      <SalesMonthsBar
+        ar={ar}
+        archive={archiveData}
+        openMonth={openMonth}
+        setOpenMonth={setOpenMonth}
+        suggestedMonth={suggestedMonthKey(distributorSnapshot.sheets)}
+        canSave={canCloseMonth}
+        onSave={saveMonth}
+      />
+
+      {openRecord ? (
+        <SalesMonthView
+          ar={ar}
+          record={openRecord}
+          onBack={() => setOpenMonth("")}
+          onDelete={() => deleteMonth(openMonth)}
+        />
+      ) : (
+        <>
       <DistributorSalesPanel
         ar={ar}
         targets={effectiveTargets}
         extrasByProduct={extrasByProduct}
         bulkByProduct={bulkByProduct}
         onSheetsChange={setDistributorHasSheets}
+        onSnapshot={setDistributorSnapshot}
       />
 
       {staleSources.length ? (
@@ -1501,6 +1609,9 @@ function Sales() {
               </p>
             </div>
       ) : null}
+
+        </>
+      )}
 
       <p className="sales-disclaimer">
         {ar
