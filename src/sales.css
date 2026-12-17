@@ -559,3 +559,104 @@
 [data-theme='dark'] .sales-final-total .sales-final-break {
   color: rgba(14, 25, 40, 0.78);
 }
+
+/* Sales months: the working month and every closed month, side by side. */
+.sales-months .panel-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sales-month-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.sales-month-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.sales-month-chip b {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-month-chip:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.sales-month-chip.active {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #fff;
+}
+
+.sales-month-years {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  color: var(--text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.sales-month-save {
+  margin-top: 14px;
+}
+
+.sales-month-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 200px) auto minmax(0, 260px);
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.sales-month-form .export-actions {
+  grid-column: 1 / -1;
+}
+
+.sales-month-saved {
+  font-size: 12.5px;
+  color: var(--text-soft);
+}
+
+.sales-month-note {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 13px;
+}
+
+.sales-month-total {
+  margin: 12px 0 0;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.sales-month-total b {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  .sales-month-form {
+    grid-template-columns: 1fr;
+  }
+
+  .sales-month-chip {
+    flex: 1 1 auto;
+  }
+}
