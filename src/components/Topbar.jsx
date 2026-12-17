@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { exportAllData } from "../utils/backup";
+import { useAuth } from "../auth/AuthProvider";
 
 function readLS(key, fallback) {
   try {
@@ -38,6 +39,7 @@ function Topbar({
   planEndDate,
 }) {
   const { language, toggleLanguage, t } = useI18n();
+  const { user, configured, signOutUser, leaveGuest } = useAuth();
   const ar = language === "ar";
   const [panel, setPanel] = useState(null);
   const [query, setQuery] = useState("");
@@ -109,6 +111,21 @@ function Topbar({
       localStorage.setItem("visit-planner-rep-name", JSON.stringify(value));
     } catch {
       /* ignore */
+    }
+  };
+
+  const handleSignOut = async () => {
+    const ok = window.confirm(
+      ar
+        ? "هتخرج من الحساب وهتتشال البيانات من الجهاز ده (محفوظة على حسابك). متأكد؟"
+        : "Sign out and clear this device? Your data stays on your account."
+    );
+    if (!ok) return;
+    setPanel(null);
+    try {
+      await signOutUser();
+    } catch (error) {
+      console.warn("Sign out failed", error);
     }
   };
 
@@ -319,9 +336,35 @@ function Topbar({
                       {ar ? "مسح كل البيانات" : "Reset all data"}
                     </button>
                   </div>
-                  <p className="topbar-pop-muted" style={{ marginTop: 8 }}>
-                    {ar ? "كل البيانات على جهازك بس." : "All data stays on your device."}
-                  </p>
+                  <div className="topbar-pop-item" style={{ marginTop: 8 }}>
+                    {user ? (
+                      <>
+                        <span className="topbar-pop-muted">
+                          {ar ? "مسجل دخول:" : "Signed in as:"}{" "}
+                          <strong dir="ltr">{user.email}</strong>
+                        </span>
+                        <button type="button" className="topbar-chip" onClick={handleSignOut}>
+                          {ar ? "تسجيل الخروج" : "Sign out"}
+                        </button>
+                        <span className="topbar-pop-muted">
+                          {ar ? "بياناتك متزامنة مع حسابك." : "Your data is synced with your account."}
+                        </span>
+                      </>
+                    ) : configured ? (
+                      <>
+                        <span className="topbar-pop-muted">
+                          {ar ? "بدون حساب: البيانات على الجهاز ده بس." : "No account: data stays on this device only."}
+                        </span>
+                        <button type="button" className="topbar-chip" onClick={leaveGuest}>
+                          {ar ? "تسجيل الدخول / إنشاء حساب" : "Sign in / create account"}
+                        </button>
+                      </>
+                    ) : (
+                      <span className="topbar-pop-muted">
+                        {ar ? "كل البيانات على جهازك بس." : "All data stays on your device."}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
