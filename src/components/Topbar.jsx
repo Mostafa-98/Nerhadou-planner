@@ -12,6 +12,7 @@ import { X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { exportAllData } from "../utils/backup";
 import { useAuth } from "../auth/AuthProvider";
+import { queueSave, clearCloudData } from "../utils/userData";
 
 function readLS(key, fallback) {
   try {
@@ -107,8 +108,10 @@ function Topbar({
 
   const saveName = (value) => {
     setRepName(value);
+    const serialized = JSON.stringify(value);
     try {
-      localStorage.setItem("visit-planner-rep-name", JSON.stringify(value));
+      localStorage.setItem("visit-planner-rep-name", serialized);
+      queueSave("visit-planner-rep-name", serialized);
     } catch {
       /* ignore */
     }
@@ -129,7 +132,7 @@ function Topbar({
     }
   };
 
-  const resetAll = () => {
+  const resetAll = async () => {
     const ok = window.confirm(
       ar
         ? "هتمسح كل بيانات البلانر من الجهاز ده (الدكاترة، الخطة، الإعدادات). متأكد؟ يفضل تصدّر نسخة احتياطية الأول."
@@ -142,6 +145,13 @@ function Topbar({
       if (k && k.startsWith("visit-planner-")) keys.push(k);
     }
     keys.forEach((k) => localStorage.removeItem(k));
+    if (user?.uid) {
+      try {
+        await clearCloudData(user.uid);
+      } catch (error) {
+        console.warn("Could not clear the account copy", error);
+      }
+    }
     window.location.reload();
   };
   const pageTitles = {

@@ -183,6 +183,21 @@ export async function flushPendingSaves() {
     }
 }
 
+export async function clearCloudData(uid) {
+    const client = await getFirebaseClient();
+    if (!client || !uid) return 0;
+    const { getDocs, deleteDoc } = client.storeModule;
+    const snapshot = await getDocs(dataCollection(client, uid));
+    let removed = 0;
+    for (const docSnap of snapshot.docs) {
+        await deleteDoc(docSnap.ref);
+        removed += 1;
+    }
+    chunkCounts.clear();
+    lastKnownValues.clear();
+    return removed;
+}
+
 export async function uploadLocalData(uid) {
     const data = listLocalData();
     const keys = Object.keys(data);
