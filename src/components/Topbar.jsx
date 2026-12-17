@@ -326,7 +326,9 @@ function Topbar({
 
               {panel === "profile" && (
                 <div>
-                  <label className="topbar-pop-muted">{ar ? "اسم المندوب (بيتحفظ على الجهاز بس)" : "Rep name (saved on this device only)"}</label>
+                  <label className="topbar-pop-muted">{user
+                    ? (ar ? "اسم المندوب (بيتحفظ على حسابك)" : "Rep name (saved to your account)")
+                    : (ar ? "اسم المندوب (بيتحفظ على الجهاز بس)" : "Rep name (saved on this device only)")}</label>
                   <input className="topbar-pop-input" value={repName} onChange={(e) => saveName(e.target.value)} placeholder={ar ? "اكتب اسمك" : "Your name"} />
                   <p className="topbar-pop-muted" style={{ marginTop: 10 }}>
                     {ar ? "الدورة:" : "Cycle:"} {planStartDate || "-"} → {planEndDate || "-"}
